@@ -10,6 +10,8 @@ using Viento.DataAccess.Repositories.Identity;
 using Viento.DataAccess.Repositories.People;
 using Viento.DataAccess.IRepositories.Sellers;
 using Viento.DataAccess.Repositories.Sellers;
+using Viento.DataAccess.IRepositories.Catalog;
+using Viento.DataAccess.Repositories.Catalog;
 
 namespace Viento.DataAccess;
 
@@ -44,6 +46,12 @@ public static class DataAccessExtensions
 
         // Sellers
         services.AddScoped<ISellerRepository, SellerRepository>();
+        services.AddScoped<IPublicSellerRepository, PublicSellerRepository>();
+
+        // Catalog and inventory
+        services.AddScoped<ICatalogMasterRepository, CatalogMasterRepository>();
+        services.AddScoped<IProductRepository, ProductRepository>();
+        services.AddScoped<IInventoryRepository, InventoryRepository>();
 
         return services;
     }

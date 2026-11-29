@@ -22,12 +22,20 @@ public static class Policies
 
     /// <summary>Admin with the sellers.review permission.</summary>
     public const string SellersReview = "SellersReview";
+
+    /// <summary>Admin with the catalog.manage permission (categories, brands, attributes).</summary>
+    public const string CatalogManage = "CatalogManage";
+
+    /// <summary>Admin with the catalog.approve permission (product moderation).</summary>
+    public const string CatalogApprove = "CatalogApprove";
 }
 
 /// <summary>Admin permission codes. Must match the rows seeded into [identity].[Permissions].</summary>
 public static class Permissions
 {
     public const string SellersReview = "sellers.review";
+    public const string CatalogManage = "catalog.manage";
+    public const string CatalogApprove = "catalog.approve";
 }
 
 /// <summary>Custom claim types issued in the access token.</summary>

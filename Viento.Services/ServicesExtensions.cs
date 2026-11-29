@@ -8,6 +8,7 @@ using Viento.Services.Identity;
 using Viento.Auth.Authorization;
 using Viento.Services.People;
 using Viento.Services.Sellers;
+using Viento.Services.Catalog;
 using Viento.Services.Infrastructure;
 using Viento.Services.Infrastructure.Messaging;
 using Viento.Services.Infrastructure.Outbox;
@@ -59,6 +60,16 @@ public static class ServicesExtensions
             .AddPolicy(Policies.ApprovedSeller, p => p
                 .RequireRole(Roles.Seller)
                 .AddRequirements(new ApprovedSellerRequirement()));
+
+        // Catalog and inventory
+        services.Configure<CatalogOptions>(configuration.GetSection(CatalogOptions.SectionName));
+        services.AddScoped<ICategoryCache, CategoryCache>();
+        services.AddScoped<ICatalogAdminService, CatalogAdminService>();
+        services.AddScoped<IStorefrontService, StorefrontService>();
+        services.AddScoped<ISellerProductService, SellerProductService>();
+        services.AddScoped<IProductModerationService, ProductModerationService>();
+        services.AddScoped<IInventoryService, InventoryService>();
+        services.AddScoped<IOutboxMessageHandler, ProductStatusChangedHandler>();
 
         // Encrypts bank account numbers. Persist the key ring outside the app folder in production (see DataProtection:KeysPath).
         var dataProtection = services.AddDataProtection().SetApplicationName("Viento");
