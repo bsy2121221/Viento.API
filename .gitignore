@@ -1,0 +1,21 @@
+# Build output
+bin/
+obj/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# Secrets
+appsettings.Development.json
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+
+# Publish output
+publish/

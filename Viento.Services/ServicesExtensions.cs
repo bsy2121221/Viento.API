@@ -1,0 +1,70 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Viento.Models.Common;
+using Viento.Services.Diagnostics;
+using Viento.Services.Identity;
+using Viento.Auth.Authorization;
+using Viento.Services.People;
+using Viento.Services.Sellers;
+using Viento.Services.Infrastructure;
+using Viento.Services.Infrastructure.Messaging;
+using Viento.Services.Infrastructure.Outbox;
+using Viento.Services.Infrastructure.Storage;
+
+namespace Viento.Services;
+
+public static class ServicesExtensions
+{
+    public static IServiceCollection AddApplicationServices(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSingleton<IClock, SystemClock>();
+
+        // Infrastructure adapters. Dev implementations for now; swap for real providers once decisions are made.
+        services.AddSingleton<ISmsSender, ConsoleSmsSender>();
+        services.AddSingleton<IEmailSender, ConsoleEmailSender>();
+        services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
+        services.AddSingleton<IFileStorage, LocalFileStorage>();
+
+        // Outbox
+        services.Configure<OutboxOptions>(configuration.GetSection(OutboxOptions.SectionName));
+        services.AddHostedService<OutboxDispatcher>();
+
+        // Business services (add each module's services here).
+        services.AddScoped<ISystemService, SystemService>();
+        services.AddMemoryCache();
+
+        // Identity
+        services.Configure<OtpOptions>(configuration.GetSection(OtpOptions.SectionName));
+        services.Configure<SuperAdminBootstrapOptions>(configuration.GetSection(SuperAdminBootstrapOptions.SectionName));
+        services.AddScoped<IOtpService, OtpService>();
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IAdminAccountService, AdminAccountService>();
+        services.AddHostedService<SuperAdminBootstrapper>();
+
+        // People
+        services.AddScoped<IProfileService, ProfileService>();
+        services.AddScoped<IAddressService, AddressService>();
+        services.AddScoped<IMasterDataService, MasterDataService>();
+
+        // Sellers
+        services.Configure<SellerOptions>(configuration.GetSection(SellerOptions.SectionName));
+        services.AddScoped<ISellerOnboardingService, SellerOnboardingService>();
+        services.AddScoped<ISellerReviewService, SellerReviewService>();
+        services.AddScoped<IOutboxMessageHandler, SellerStatusChangedHandler>();
+        services.AddSingleton<IBankAccountProtector, BankAccountProtector>();
+        services.AddScoped<IAuthorizationHandler, ApprovedSellerHandler>();
+        services.AddAuthorizationBuilder()
+            .AddPolicy(Policies.ApprovedSeller, p => p
+                .RequireRole(Roles.Seller)
+                .AddRequirements(new ApprovedSellerRequirement()));
+
+        // Encrypts bank account numbers. Persist the key ring outside the app folder in production (see DataProtection:KeysPath).
+        var dataProtection = services.AddDataProtection().SetApplicationName("Viento");
+        var keysPath = configuration["DataProtection:KeysPath"];
+        if (!string.IsNullOrWhiteSpace(keysPath)) dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+
+        return services;
+    }
+}

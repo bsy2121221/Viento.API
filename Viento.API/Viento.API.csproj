@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Serilog.AspNetCore" Version="11.0.0" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Viento.Auth\Viento.Auth.csproj" />
+    <ProjectReference Include="..\Viento.DataAccess\Viento.DataAccess.csproj" />
+    <ProjectReference Include="..\Viento.Models\Viento.Models.csproj" />
+    <ProjectReference Include="..\Viento.Services\Viento.Services.csproj" />
+  </ItemGroup>
+
+</Project>

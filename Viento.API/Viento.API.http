@@ -1,0 +1,105 @@
+@host = https://localhost:7139
+
+### Health (no database objects needed, only a connection)
+GET {{host}}/health
+
+### API info (no database)
+GET {{host}}/api/v1/system/info
+
+### Dapper → stored procedure round trip (run Phase0_Deploy.sql first)
+GET {{host}}/api/v1/system/ping-db
+
+### Issue a dev token
+# @name token
+POST {{host}}/api/v1/dev/token
+Content-Type: application/json
+
+{ "userId": 1, "mobile": "9876543210", "roles": ["Admin"] }
+
+### Who am I (uses the token above)
+GET {{host}}/api/v1/dev/me
+Authorization: Bearer {{token.response.body.accessToken}}
+
+### Admin policy
+GET {{host}}/api/v1/dev/admin-only
+Authorization: Bearer {{token.response.body.accessToken}}
+
+### SQL THROW → ProblemDetails (expect 404, code Identity.UserNotFound)
+POST {{host}}/api/v1/dev/sql-error?errorNumber=51404&message=Identity.UserNotFound|User%20not%20found.
+
+### Dev SMS (shows in the API console)
+POST {{host}}/api/v1/dev/sms?mobile=9876543210
+
+###############################################################################
+# Phase 1 - Identity, People and Masters
+# The OTP is in the response as devOtp (Development only) and in the API console.
+###############################################################################
+
+### Customer: send OTP
+# @name otp
+POST {{host}}/api/v1/auth/otp/send
+Content-Type: application/json
+
+{ "mobile": "9876543210", "purpose": "customerLogin" }
+
+### Customer: verify OTP (creates the account for a new number; sets the refresh cookie)
+# @name login
+POST {{host}}/api/v1/auth/otp/verify
+Content-Type: application/json
+
+{ "mobile": "9876543210", "purpose": "customerLogin", "requestId": "{{otp.response.body.requestId}}", "otp": "{{otp.response.body.devOtp}}" }
+
+### Profile
+GET {{host}}/api/v1/me/profile
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Save profile
+PUT {{host}}/api/v1/me/profile
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{ "firstName": "Rahul", "lastName": "Mehta", "email": "rahul@example.com", "gender": "male", "dateOfBirth": "1990-05-12" }
+
+### PIN code lookup (sample PINs are seeded, e.g. 400001, 560001, 110001)
+GET {{host}}/api/v1/pincodes/400001
+
+### States
+GET {{host}}/api/v1/masters/states
+
+### Add address (stateId from the PIN lookup above)
+POST {{host}}/api/v1/me/addresses
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{ "label": "home", "contactName": "Rahul Mehta", "contactMobile": "9876543210", "line1": "12 Marine Drive", "city": "Mumbai", "stateId": 20, "pincode": "400001", "isDefault": true }
+
+### List addresses
+GET {{host}}/api/v1/me/addresses
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Refresh (uses the viento_rt cookie set by verify)
+POST {{host}}/api/v1/auth/refresh
+
+### Logout
+POST {{host}}/api/v1/auth/logout
+
+### Admin step 1 (bootstrap SuperAdmin from appsettings.Development.json)
+# @name admin
+POST {{host}}/api/v1/auth/admin/login
+Content-Type: application/json
+
+{ "email": "admin@viento.local", "password": "Viento@Admin2026" }
+
+### Admin step 2
+# @name adminLogin
+POST {{host}}/api/v1/auth/admin/login/verify-otp
+Content-Type: application/json
+
+{ "requestId": "{{admin.response.body.requestId}}", "otp": "{{admin.response.body.devOtp}}" }
+
+### SuperAdmin creates another admin
+POST {{host}}/api/v1/admin/admins
+Authorization: Bearer {{adminLogin.response.body.accessToken}}
+Content-Type: application/json
+
+{ "email": "ops@viento.local", "mobile": "9876500002", "password": "Ops@Viento2026", "firstName": "Ops", "role": "Admin" }

@@ -1,0 +1,40 @@
+namespace Viento.Auth.Authorization;
+
+/// <summary>Role names. Must match the rows seeded into [identity].[Roles] in Phase 1.</summary>
+public static class Roles
+{
+    public const string Customer = "Customer";
+    public const string Seller = "Seller";
+    public const string Admin = "Admin";
+    public const string SuperAdmin = "SuperAdmin";
+}
+
+/// <summary>Authorization policy names used with [Authorize(Policy = ...)].</summary>
+public static class Policies
+{
+    public const string Customer = "Customer";
+    public const string Seller = "Seller";
+    public const string Admin = "Admin";
+    public const string SuperAdmin = "SuperAdmin";
+
+    /// <summary>Seller whose account is Approved right now (checked against the database on every request, not only the token).</summary>
+    public const string ApprovedSeller = "ApprovedSeller";
+
+    /// <summary>Admin with the sellers.review permission.</summary>
+    public const string SellersReview = "SellersReview";
+}
+
+/// <summary>Admin permission codes. Must match the rows seeded into [identity].[Permissions].</summary>
+public static class Permissions
+{
+    public const string SellersReview = "sellers.review";
+}
+
+/// <summary>Custom claim types issued in the access token.</summary>
+public static class VientoClaims
+{
+    public const string UserId = "uid";
+    public const string Mobile = "mobile";
+    public const string Permission = "perm";
+    public const string SellerId = "sid";
+}

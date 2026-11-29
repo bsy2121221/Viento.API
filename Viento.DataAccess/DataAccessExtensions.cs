@@ -1,0 +1,50 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Viento.DataAccess.Context;
+using Viento.DataAccess.Execution;
+using Viento.DataAccess.IRepositories;
+using Viento.DataAccess.IRepositories.Identity;
+using Viento.DataAccess.IRepositories.People;
+using Viento.DataAccess.Repositories;
+using Viento.DataAccess.Repositories.Identity;
+using Viento.DataAccess.Repositories.People;
+using Viento.DataAccess.IRepositories.Sellers;
+using Viento.DataAccess.Repositories.Sellers;
+
+namespace Viento.DataAccess;
+
+public static class DataAccessExtensions
+{
+    public static IServiceCollection AddDataAccess(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.Configure<DatabaseOptions>(configuration.GetSection(DatabaseOptions.SectionName));
+
+        services.AddSingleton<IDbContext, DapperContext>();
+
+        // One unit of work per request; the executor joins it while a transaction is open.
+        services.AddScoped<UnitOfWork>();
+        services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<UnitOfWork>());
+        services.AddScoped<IDbSession>(sp => sp.GetRequiredService<UnitOfWork>());
+        services.AddScoped<IStoredProcedureExecutor, StoredProcedureExecutor>();
+
+        // Repositories (add each new module's repositories here).
+        services.AddScoped<ISystemRepository, SystemRepository>();
+        services.AddScoped<IOutboxRepository, OutboxRepository>();
+
+        // Identity
+        services.AddScoped<IOtpRepository, OtpRepository>();
+        services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+
+        // People
+        services.AddScoped<IPersonRepository, PersonRepository>();
+        services.AddScoped<IPersonAddressRepository, PersonAddressRepository>();
+        services.AddScoped<IMasterDataRepository, MasterDataRepository>();
+        services.AddScoped<IAddressRepository, AddressRepository>();
+
+        // Sellers
+        services.AddScoped<ISellerRepository, SellerRepository>();
+
+        return services;
+    }
+}

@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Viento.API/Viento.API.csproj" />
+  <Project Path="Viento.Auth/Viento.Auth.csproj" />
+  <Project Path="Viento.DataAccess/Viento.DataAccess.csproj" />
+  <Project Path="Viento.Models/Viento.Models.csproj" />
+  <Project Path="Viento.Services/Viento.Services.csproj" />
+</Solution>
