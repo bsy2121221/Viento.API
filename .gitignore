@@ -8,7 +8,7 @@ obj/
 *.suo
 
 # Secrets
-appsettings.Development.json
+appsettings.Production.json
 .env
 .env.*
 !.env.example
@@ -19,3 +19,4 @@ logs/
 
 # Publish output
 publish/
+**/Properties/PublishProfiles/
