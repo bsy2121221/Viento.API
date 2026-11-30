@@ -14,4 +14,7 @@ public static class RateLimitPolicies
 
     /// <summary>Login and token refresh: moderate, per IP.</summary>
     public const string Auth = "auth";
+
+    /// <summary>Checkout session creation and payment: per IP.</summary>
+    public const string Checkout = "checkout";
 }

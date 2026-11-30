@@ -58,6 +58,9 @@ public interface IProductRepository
     Task<ProductSearchData> SearchAsync(ProductSearchCriteria criteria, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<VariantLookupRecord>> GetVariantsAsync(IReadOnlyList<long> variantIds, CancellationToken cancellationToken = default);
+
+    /// <summary>Product cards in the given order; products a buyer cannot see now are skipped.</summary>
+    Task<IReadOnlyList<ProductCardRecord>> GetCardsAsync(IReadOnlyList<long> productIds, CancellationToken cancellationToken = default);
 }
 
 /// <summary>inventory schema: stock levels and movements.</summary>
@@ -71,6 +74,20 @@ public interface IInventoryRepository
         CancellationToken cancellationToken = default);
 
     Task<StockSummaryRecord> GetSummaryAsync(long? sellerId, CancellationToken cancellationToken = default);
+
+    /// <summary>Reserves every line or none (throws Inventory.InsufficientStock).</summary>
+    Task ReserveAsync(Guid checkoutSessionId, IReadOnlyList<Commerce.VariantQty> items, DateTime expiresAt, CancellationToken cancellationToken = default);
+
+    Task ReleaseAsync(Guid checkoutSessionId, CancellationToken cancellationToken = default);
+
+    /// <summary>Returns the number of reservation lines still active (0 = already expired).</summary>
+    Task<int> ExtendAsync(Guid checkoutSessionId, DateTime expiresAt, CancellationToken cancellationToken = default);
+
+    /// <summary>Converts the reservation into a sale for the placed order (throws Inventory.InsufficientStock).</summary>
+    Task CommitAsync(Guid checkoutSessionId, IReadOnlyList<Commerce.VariantQty> items, long orderId, long byUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<int> ExpireStaleAsync(int batchSize, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Public (storefront) reads of the sellers schema.</summary>
@@ -80,4 +97,8 @@ public interface IPublicSellerRepository
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<PublicSellerRecord>> ListAsync(int top, CancellationToken cancellationToken = default);
+
+    /// <summary>Owner mobile and email of each seller, for new-order alerts.</summary>
+    Task<IReadOnlyList<Viento.Models.Sellers.SellerContactRecord>> GetContactsAsync(IReadOnlyList<long> sellerIds,
+        CancellationToken cancellationToken = default);
 }

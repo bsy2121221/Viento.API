@@ -1,0 +1,580 @@
+using System.ComponentModel.DataAnnotations;
+using Viento.Models.Catalog;
+using Viento.Models.Common;
+
+namespace Viento.Models.Ordering;
+
+/// <summary>Values match ordering.OrderItems.Status (also used for seller orders and orders).</summary>
+public enum OrderStatus : byte
+{
+    Placed = 1,
+    Confirmed = 2,
+    Packed = 3,
+    ReadyToShip = 4,
+    Shipped = 5,
+    OutForDelivery = 6,
+    Delivered = 7,
+    Cancelled = 8,
+    ReturnRequested = 9,
+    Returned = 10,
+    Rto = 11,
+}
+
+/// <summary>Values match ordering.Orders.PaymentMethod.</summary>
+public enum PaymentMethod : byte
+{
+    Cod = 1,
+    Online = 2,
+}
+
+/// <summary>Values match ordering.Orders.PaymentStatus.</summary>
+public enum PaymentStatus : byte
+{
+    Pending = 1,
+    Paid = 2,
+    Refunded = 3,
+    PartiallyRefunded = 4,
+}
+
+/// <summary>Values match ordering.CheckoutSessions.Status.</summary>
+public enum CheckoutSessionStatus : byte
+{
+    Open = 1,
+    PaymentPending = 2,
+    Completed = 3,
+    Expired = 4,
+    Cancelled = 5,
+}
+
+// ---------------------------------------------------------------- Records
+
+/// <summary>ordering.usp_CheckoutSession_Get.</summary>
+public sealed class CheckoutSessionRecord
+{
+    public Guid SessionId { get; init; }
+    public long UserId { get; init; }
+    public long PersonAddressId { get; init; }
+    public string ShippingAddress { get; init; } = "{}";
+    public int? CouponId { get; init; }
+    public string? CouponCode { get; init; }
+    public string PricingSnapshot { get; init; } = "{}";
+    public int ItemCount { get; init; }
+    public decimal ItemsTotal { get; init; }
+    public decimal DiscountTotal { get; init; }
+    public decimal ShippingTotal { get; init; }
+    public decimal TaxTotal { get; init; }
+    public decimal GrandTotal { get; init; }
+    public decimal CodFee { get; init; }
+    public bool IsCodAvailable { get; init; }
+    public string? CodUnavailableReason { get; init; }
+    public CheckoutSessionStatus Status { get; init; }
+    public PaymentMethod? PaymentMethod { get; init; }
+    public DateTime ExpiresAt { get; init; }
+    public long? OrderId { get; init; }
+    public string? OrderNumber { get; init; }
+    public DateTime CreatedAt { get; init; }
+}
+
+/// <summary>Values written by ordering.usp_CheckoutSession_Create.</summary>
+public sealed record CheckoutSessionWrite(
+    Guid SessionId,
+    long UserId,
+    long PersonAddressId,
+    string ShippingAddressJson,
+    int? CouponId,
+    string? CouponCode,
+    string PricingSnapshotJson,
+    PricingResult Pricing,
+    DateTime ExpiresAt);
+
+/// <summary>Values written by ordering.usp_Order_Place.</summary>
+public sealed record OrderPlaceWrite(
+    Guid SessionId,
+    long UserId,
+    PaymentMethod PaymentMethod,
+    PaymentStatus PaymentStatus,
+    decimal CodFee,
+    string? CouponCode,
+    string BuyerName,
+    string BuyerMobileE164,
+    string? BuyerEmail,
+    AddressSnapshot Address,
+    PricingResult Pricing,
+    bool AllowClosedSession);
+
+/// <summary>usp_Order_Place result 1.</summary>
+public sealed class OrderPlaceResult
+{
+    public long OrderId { get; init; }
+    public string OrderNumber { get; init; } = string.Empty;
+    public bool IsNew { get; init; }
+    public DateTime PlacedAt { get; init; }
+}
+
+/// <summary>usp_Order_Place result 2.</summary>
+public sealed class PlacedSellerOrder
+{
+    public long SellerOrderId { get; init; }
+    public long SellerId { get; init; }
+    public string SubOrderNumber { get; init; } = string.Empty;
+    public int ItemCount { get; init; }
+    public decimal Total { get; init; }
+}
+
+public sealed record OrderPlaceData(OrderPlaceResult Order, IReadOnlyList<PlacedSellerOrder> SellerOrders);
+
+/// <summary>usp_Order_Get result 1.</summary>
+public sealed class OrderRecord
+{
+    public long Id { get; init; }
+    public string OrderNumber { get; init; } = string.Empty;
+    public Guid CheckoutSessionId { get; init; }
+    public long UserId { get; init; }
+    public OrderStatus Status { get; init; }
+    public PaymentMethod PaymentMethod { get; init; }
+    public PaymentStatus PaymentStatus { get; init; }
+    public int ItemCount { get; init; }
+    public decimal ItemsTotal { get; init; }
+    public decimal DiscountTotal { get; init; }
+    public decimal ShippingTotal { get; init; }
+    public decimal TaxTotal { get; init; }
+    public decimal CodFee { get; init; }
+    public decimal GrandTotal { get; init; }
+    public string CurrencyCode { get; init; } = "INR";
+    public string? CouponCode { get; init; }
+    public string BuyerName { get; init; } = string.Empty;
+    public string BuyerMobile { get; init; } = string.Empty;
+    public string? BuyerEmail { get; init; }
+    public DateTime PlacedAt { get; init; }
+    public DateTime? PaidAt { get; init; }
+}
+
+public sealed class OrderAddressRecord
+{
+    public byte Type { get; init; }
+    public string ContactName { get; init; } = string.Empty;
+    public string ContactMobile { get; init; } = string.Empty;
+    public string Line1 { get; init; } = string.Empty;
+    public string? Line2 { get; init; }
+    public string? Landmark { get; init; }
+    public string City { get; init; } = string.Empty;
+    public string StateName { get; init; } = string.Empty;
+    public string StateCode { get; init; } = string.Empty;
+    public string Pincode { get; init; } = string.Empty;
+    public string CountryCode { get; init; } = "IN";
+}
+
+public sealed class SellerOrderRecord
+{
+    public long Id { get; init; }
+    public long SellerId { get; init; }
+    public string? SellerName { get; init; }
+    public string? SellerSlug { get; init; }
+    public string SubOrderNumber { get; init; } = string.Empty;
+    public OrderStatus Status { get; init; }
+    public int ItemCount { get; init; }
+    public decimal ItemsTotal { get; init; }
+    public decimal DiscountTotal { get; init; }
+    public decimal PlatformDiscount { get; init; }
+    public decimal SellerDiscount { get; init; }
+    public decimal ShippingFee { get; init; }
+    public decimal TaxTotal { get; init; }
+    public decimal Total { get; init; }
+}
+
+public sealed class OrderItemRecord
+{
+    public long Id { get; init; }
+    public long SellerOrderId { get; init; }
+    public long VariantId { get; init; }
+    public long ProductId { get; init; }
+    public string ProductName { get; init; } = string.Empty;
+    public string? ProductSlug { get; init; }
+    public string? VariantText { get; init; }
+    public string Sku { get; init; } = string.Empty;
+    public string? ImageUrl { get; init; }
+    public string? HsnCode { get; init; }
+    public decimal GstRate { get; init; }
+    public decimal Mrp { get; init; }
+    public decimal UnitPrice { get; init; }
+    public int Qty { get; init; }
+    public decimal Discount { get; init; }
+    public decimal TaxAmount { get; init; }
+    public decimal LineTotal { get; init; }
+    public byte ReturnPolicyDays { get; init; }
+    public OrderStatus Status { get; init; }
+}
+
+public sealed class OrderHistoryRecord
+{
+    public long? SellerOrderId { get; init; }
+    public long? OrderItemId { get; init; }
+    public OrderStatus? FromStatus { get; init; }
+    public OrderStatus ToStatus { get; init; }
+    public string? Note { get; init; }
+    public DateTime At { get; init; }
+}
+
+public sealed record OrderData(
+    OrderRecord Order,
+    IReadOnlyList<OrderAddressRecord> Addresses,
+    IReadOnlyList<SellerOrderRecord> SellerOrders,
+    IReadOnlyList<OrderItemRecord> Items,
+    IReadOnlyList<OrderHistoryRecord> History);
+
+/// <summary>usp_Order_List row.</summary>
+public sealed class OrderListRecord
+{
+    public long Id { get; init; }
+    public string OrderNumber { get; init; } = string.Empty;
+    public long UserId { get; init; }
+    public OrderStatus Status { get; init; }
+    public PaymentMethod PaymentMethod { get; init; }
+    public PaymentStatus PaymentStatus { get; init; }
+    public int ItemCount { get; init; }
+    public decimal ItemsTotal { get; init; }
+    public decimal DiscountTotal { get; init; }
+    public decimal ShippingTotal { get; init; }
+    public decimal CodFee { get; init; }
+    public decimal GrandTotal { get; init; }
+    public string? CouponCode { get; init; }
+    public string BuyerName { get; init; } = string.Empty;
+    public string BuyerMobile { get; init; } = string.Empty;
+    public DateTime PlacedAt { get; init; }
+    public DateTime? PaidAt { get; init; }
+    public int SellerCount { get; init; }
+    public string? FirstItemName { get; init; }
+    public string? FirstItemImageUrl { get; init; }
+    public int LineCount { get; init; }
+    public string? ShipCity { get; init; }
+    public string? ShipPincode { get; init; }
+}
+
+/// <summary>usp_SellerOrder_List row.</summary>
+public sealed class SellerOrderListRecord
+{
+    public long SellerOrderId { get; init; }
+    public string SubOrderNumber { get; init; } = string.Empty;
+    public string OrderNumber { get; init; } = string.Empty;
+    public OrderStatus Status { get; init; }
+    public int ItemCount { get; init; }
+    public decimal ItemsTotal { get; init; }
+    public decimal DiscountTotal { get; init; }
+    public decimal ShippingFee { get; init; }
+    public decimal Total { get; init; }
+    public PaymentMethod PaymentMethod { get; init; }
+    public PaymentStatus PaymentStatus { get; init; }
+    public DateTime PlacedAt { get; init; }
+    public string? ShipCity { get; init; }
+    public string? ShipPincode { get; init; }
+    public string? FirstItemName { get; init; }
+    public string? FirstItemImageUrl { get; init; }
+    public int LineCount { get; init; }
+}
+
+public sealed record OrderListFilter(
+    long? UserId,
+    OrderStatus? Status,
+    PaymentStatus? PaymentStatus,
+    PaymentMethod? PaymentMethod,
+    string? Search,
+    DateTime? FromDate,
+    DateTime? ToDate);
+
+// ---------------------------------------------------------------- Requests
+
+public sealed class CreateCheckoutRequest
+{
+    /// <summary>Id of one of the buyer's saved addresses (GET me/addresses).</summary>
+    [Range(1, long.MaxValue)]
+    public long AddressId { get; init; }
+}
+
+public sealed class PayRequest
+{
+    /// <summary>cod or online.</summary>
+    public PaymentMethod Method { get; init; }
+}
+
+public sealed class OrderListQuery : PagedRequest
+{
+    public OrderStatus? Status { get; init; }
+    public PaymentStatus? PaymentStatus { get; init; }
+    public PaymentMethod? PaymentMethod { get; init; }
+
+    /// <summary>Order number, buyer name or mobile (admin).</summary>
+    public string? Search { get; init; }
+
+    /// <summary>UTC, inclusive.</summary>
+    public DateTime? From { get; init; }
+
+    /// <summary>UTC, exclusive.</summary>
+    public DateTime? To { get; init; }
+}
+
+// ---------------------------------------------------------------- Responses
+
+public sealed class CheckoutSessionResponse
+{
+    public Guid SessionId { get; init; }
+    public CheckoutSessionStatus Status { get; init; }
+    public DateTime ExpiresAt { get; init; }
+    public AddressSnapshot Address { get; init; } = new();
+    public IReadOnlyList<CheckoutSellerResponse> Sellers { get; init; } = [];
+    public int ItemCount { get; init; }
+    public decimal MrpTotal { get; init; }
+    public decimal ItemsTotal { get; init; }
+    public decimal Discount { get; init; }
+    public decimal Shipping { get; init; }
+    public decimal ShippingDiscount { get; init; }
+    public decimal Tax { get; init; }
+
+    /// <summary>Amount payable online.</summary>
+    public decimal Total { get; init; }
+
+    public decimal CodFee { get; init; }
+
+    /// <summary>Amount payable on delivery (Total + CodFee).</summary>
+    public decimal CodTotal { get; init; }
+
+    public bool IsCodAvailable { get; init; }
+    public string? CodUnavailableReason { get; init; }
+    public CouponEvaluation? Coupon { get; init; }
+
+    /// <summary>Set once the order has been placed.</summary>
+    public string? OrderNumber { get; init; }
+
+    /// <summary>Online gateway in use: razorpay or simulated.</summary>
+    public string OnlineGateway { get; init; } = string.Empty;
+}
+
+public sealed class CheckoutSellerResponse
+{
+    public SellerRefResponse Seller { get; init; } = new();
+    public IReadOnlyList<CheckoutLineResponse> Items { get; init; } = [];
+    public decimal ItemsTotal { get; init; }
+    public decimal Discount { get; init; }
+    public decimal Shipping { get; init; }
+    public decimal ShippingWaived { get; init; }
+    public decimal Total { get; init; }
+}
+
+public sealed class CheckoutLineResponse
+{
+    public long VariantId { get; init; }
+    public string ProductName { get; init; } = string.Empty;
+    public string ProductSlug { get; init; } = string.Empty;
+    public string? VariantText { get; init; }
+    public string Sku { get; init; } = string.Empty;
+    public string? ImageUrl { get; init; }
+    public decimal Mrp { get; init; }
+    public decimal UnitPrice { get; init; }
+    public int Quantity { get; init; }
+    public decimal Discount { get; init; }
+    public decimal LineTotal { get; init; }
+    public decimal GstRate { get; init; }
+    public decimal TaxAmount { get; init; }
+}
+
+/// <summary>Result of POST checkout/sessions/{id}/pay.</summary>
+public sealed class PayResponse
+{
+    /// <summary>placed (COD, or already paid) or paymentRequired (open the gateway with <see cref="Payment"/>).</summary>
+    public string Status { get; init; } = string.Empty;
+    public string? OrderNumber { get; init; }
+    public GatewayCheckoutResponse? Payment { get; init; }
+}
+
+/// <summary>What the browser needs to open the payment gateway.</summary>
+public sealed class GatewayCheckoutResponse
+{
+    public Guid IntentId { get; init; }
+
+    /// <summary>razorpay or simulated.</summary>
+    public string Gateway { get; init; } = string.Empty;
+
+    /// <summary>Razorpay key id (public). Empty for the simulated gateway.</summary>
+    public string? KeyId { get; init; }
+
+    public string GatewayOrderId { get; init; } = string.Empty;
+
+    /// <summary>In paise.</summary>
+    public long AmountPaise { get; init; }
+
+    public decimal Amount { get; init; }
+    public string Currency { get; init; } = "INR";
+    public string BusinessName { get; init; } = "VIENTO";
+    public string? Description { get; init; }
+    public string? PrefillName { get; init; }
+    public string? PrefillEmail { get; init; }
+    public string? PrefillContact { get; init; }
+}
+
+public sealed class OrderListItemResponse
+{
+    public string OrderNumber { get; init; } = string.Empty;
+    public OrderStatus Status { get; init; }
+    public PaymentMethod PaymentMethod { get; init; }
+    public PaymentStatus PaymentStatus { get; init; }
+    public int ItemCount { get; init; }
+    public int LineCount { get; init; }
+    public decimal GrandTotal { get; init; }
+    public DateTime PlacedAt { get; init; }
+    public string? FirstItemName { get; init; }
+    public string? FirstItemImageUrl { get; init; }
+    public int SellerCount { get; init; }
+
+    /// <summary>Admin only.</summary>
+    public string? BuyerName { get; init; }
+
+    /// <summary>Admin only.</summary>
+    public string? BuyerMobile { get; init; }
+
+    public string? ShipCity { get; init; }
+    public string? ShipPincode { get; init; }
+    public string? CouponCode { get; init; }
+}
+
+public sealed class SellerOrderListItemResponse
+{
+    public long SellerOrderId { get; init; }
+    public string SubOrderNumber { get; init; } = string.Empty;
+    public string OrderNumber { get; init; } = string.Empty;
+    public OrderStatus Status { get; init; }
+    public int ItemCount { get; init; }
+    public int LineCount { get; init; }
+    public decimal ItemsTotal { get; init; }
+    public decimal Discount { get; init; }
+    public decimal Shipping { get; init; }
+    public decimal Total { get; init; }
+    public PaymentMethod PaymentMethod { get; init; }
+    public PaymentStatus PaymentStatus { get; init; }
+    public DateTime PlacedAt { get; init; }
+    public string? ShipCity { get; init; }
+    public string? ShipPincode { get; init; }
+    public string? FirstItemName { get; init; }
+    public string? FirstItemImageUrl { get; init; }
+}
+
+public sealed class OrderResponse
+{
+    public string OrderNumber { get; init; } = string.Empty;
+    public OrderStatus Status { get; init; }
+    public PaymentMethod PaymentMethod { get; init; }
+    public PaymentStatus PaymentStatus { get; init; }
+    public DateTime PlacedAt { get; init; }
+    public DateTime? PaidAt { get; init; }
+    public int ItemCount { get; init; }
+
+    /// <summary>For a seller these are the seller's part only.</summary>
+    public decimal ItemsTotal { get; init; }
+    public decimal Discount { get; init; }
+    public decimal Shipping { get; init; }
+    public decimal Tax { get; init; }
+    public decimal CodFee { get; init; }
+    public decimal GrandTotal { get; init; }
+    public decimal Savings { get; init; }
+
+    public string? CouponCode { get; init; }
+    public string BuyerName { get; init; } = string.Empty;
+    public string? BuyerMobile { get; init; }
+    public string? BuyerEmail { get; init; }
+    public OrderAddressResponse? ShippingAddress { get; init; }
+    public IReadOnlyList<SellerOrderResponse> SellerOrders { get; init; } = [];
+    public IReadOnlyList<OrderHistoryResponse> History { get; init; } = [];
+
+    /// <summary>Earliest expected delivery (estimate).</summary>
+    public DateTime EstimatedDeliveryFrom { get; init; }
+    public DateTime EstimatedDeliveryTo { get; init; }
+
+    /// <summary>Online payments (buyer and admin): the gateway payment.</summary>
+    public OrderPaymentResponse? Payment { get; init; }
+}
+
+public sealed class OrderAddressResponse
+{
+    public string ContactName { get; init; } = string.Empty;
+    public string ContactMobile { get; init; } = string.Empty;
+    public string Line1 { get; init; } = string.Empty;
+    public string? Line2 { get; init; }
+    public string? Landmark { get; init; }
+    public string City { get; init; } = string.Empty;
+    public string State { get; init; } = string.Empty;
+    public string Pincode { get; init; } = string.Empty;
+}
+
+public sealed class SellerOrderResponse
+{
+    public string SubOrderNumber { get; init; } = string.Empty;
+    public SellerRefResponse Seller { get; init; } = new();
+    public OrderStatus Status { get; init; }
+    public int ItemCount { get; init; }
+    public decimal ItemsTotal { get; init; }
+    public decimal Discount { get; init; }
+
+    /// <summary>Admin and seller only.</summary>
+    public decimal? PlatformDiscount { get; init; }
+
+    /// <summary>Admin and seller only.</summary>
+    public decimal? SellerDiscount { get; init; }
+
+    public decimal Shipping { get; init; }
+    public decimal Tax { get; init; }
+    public decimal Total { get; init; }
+    public IReadOnlyList<OrderItemResponse> Items { get; init; } = [];
+}
+
+public sealed class OrderItemResponse
+{
+    public long VariantId { get; init; }
+    public long ProductId { get; init; }
+    public string ProductName { get; init; } = string.Empty;
+    public string? ProductSlug { get; init; }
+    public string? VariantText { get; init; }
+    public string Sku { get; init; } = string.Empty;
+    public string? ImageUrl { get; init; }
+    public string? HsnCode { get; init; }
+    public decimal GstRate { get; init; }
+    public decimal Mrp { get; init; }
+    public decimal UnitPrice { get; init; }
+    public int Quantity { get; init; }
+    public decimal Discount { get; init; }
+    public decimal TaxAmount { get; init; }
+    public decimal LineTotal { get; init; }
+    public int ReturnPolicyDays { get; init; }
+    public OrderStatus Status { get; init; }
+}
+
+public sealed class OrderHistoryResponse
+{
+    public string? SubOrderNumber { get; init; }
+    public OrderStatus? FromStatus { get; init; }
+    public OrderStatus Status { get; init; }
+    public string? Note { get; init; }
+    public DateTime At { get; init; }
+}
+
+public sealed class OrderPaymentResponse
+{
+    public string Gateway { get; init; } = string.Empty;
+    public string? GatewayOrderId { get; init; }
+    public string? GatewayPaymentId { get; init; }
+    public string? Method { get; init; }
+    public string Status { get; init; } = string.Empty;
+    public decimal Amount { get; init; }
+    public DateTime? PaidAt { get; init; }
+}
+
+/// <summary>GET pincodes/{pin}/serviceability.</summary>
+public sealed class ServiceabilityResponse
+{
+    public string Pincode { get; init; } = string.Empty;
+    public bool IsServiceable { get; init; }
+    public bool IsCodAvailable { get; init; }
+    public bool IsKnownPincode { get; init; }
+    public string? City { get; init; }
+    public string? State { get; init; }
+    public string? Message { get; init; }
+    public int DeliveryDaysMin { get; init; }
+    public int DeliveryDaysMax { get; init; }
+}

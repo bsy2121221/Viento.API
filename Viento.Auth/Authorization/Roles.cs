@@ -28,6 +28,12 @@ public static class Policies
 
     /// <summary>Admin with the catalog.approve permission (product moderation).</summary>
     public const string CatalogApprove = "CatalogApprove";
+
+    /// <summary>Admin with the orders.manage permission (view all orders).</summary>
+    public const string OrdersManage = "OrdersManage";
+
+    /// <summary>Admin with the promotions.manage permission (coupons).</summary>
+    public const string PromotionsManage = "PromotionsManage";
 }
 
 /// <summary>Admin permission codes. Must match the rows seeded into [identity].[Permissions].</summary>
@@ -36,6 +42,8 @@ public static class Permissions
     public const string SellersReview = "sellers.review";
     public const string CatalogManage = "catalog.manage";
     public const string CatalogApprove = "catalog.approve";
+    public const string OrdersManage = "orders.manage";
+    public const string PromotionsManage = "promotions.manage";
 }
 
 /// <summary>Custom claim types issued in the access token.</summary>

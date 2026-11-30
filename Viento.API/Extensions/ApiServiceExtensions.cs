@@ -107,6 +107,7 @@ public static class ApiServiceExtensions
         var otpPerWindow = section.GetValue("OtpPerWindow", 5);
         var otpWindowMinutes = section.GetValue("OtpWindowMinutes", 10);
         var authPerMinute = section.GetValue("AuthPerMinute", 20);
+        var checkoutPerMinute = section.GetValue("CheckoutPerMinute", 30);
 
         services.AddRateLimiter(o =>
         {
@@ -131,6 +132,14 @@ public static class ApiServiceExtensions
                 RateLimitPartition.GetSlidingWindowLimiter(ClientIp(ctx), _ => new SlidingWindowRateLimiterOptions
                 {
                     PermitLimit = authPerMinute,
+                    Window = TimeSpan.FromMinutes(1),
+                    SegmentsPerWindow = 6,
+                }));
+
+            o.AddPolicy(RateLimitPolicies.Checkout, ctx =>
+                RateLimitPartition.GetSlidingWindowLimiter(ClientIp(ctx), _ => new SlidingWindowRateLimiterOptions
+                {
+                    PermitLimit = checkoutPerMinute,
                     Window = TimeSpan.FromMinutes(1),
                     SegmentsPerWindow = 6,
                 }));

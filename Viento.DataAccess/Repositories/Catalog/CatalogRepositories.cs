@@ -2,6 +2,7 @@ using System.Data;
 using Dapper;
 using Viento.DataAccess.Execution;
 using Viento.DataAccess.IRepositories.Catalog;
+using Viento.DataAccess.IRepositories.Commerce;
 using Viento.Models.Catalog;
 using Viento.Models.Common;
 
@@ -268,6 +269,9 @@ internal sealed class ProductRepository(IStoredProcedureExecutor sp) : IProductR
 
     public Task<IReadOnlyList<VariantLookupRecord>> GetVariantsAsync(IReadOnlyList<long> variantIds, CancellationToken cancellationToken = default) =>
         sp.QueryAsync<VariantLookupRecord>("[catalog].[usp_Variant_GetMany]", new { VariantIds = Tvp.IdList(variantIds) }, cancellationToken);
+
+    public Task<IReadOnlyList<ProductCardRecord>> GetCardsAsync(IReadOnlyList<long> productIds, CancellationToken cancellationToken = default) =>
+        sp.QueryAsync<ProductCardRecord>("[catalog].[usp_Product_GetCards]", new { ProductIds = Tvp.IdList(productIds) }, cancellationToken);
 }
 
 internal sealed class InventoryRepository(IStoredProcedureExecutor sp) : IInventoryRepository
@@ -305,6 +309,30 @@ internal sealed class InventoryRepository(IStoredProcedureExecutor sp) : IInvent
     public async Task<StockSummaryRecord> GetSummaryAsync(long? sellerId, CancellationToken cancellationToken = default) =>
         await sp.QuerySingleOrDefaultAsync<StockSummaryRecord>("[inventory].[usp_Stock_Summary]", new { SellerId = sellerId }, cancellationToken)
         ?? new StockSummaryRecord();
+
+    public Task ReserveAsync(Guid checkoutSessionId, IReadOnlyList<VariantQty> items, DateTime expiresAt, CancellationToken cancellationToken = default) =>
+        sp.ExecuteAsync("[inventory].[usp_Stock_Reserve]",
+            new { CheckoutSessionId = checkoutSessionId, Items = Tvp.StockQty(items), ExpiresAt = expiresAt }, cancellationToken);
+
+    public Task ReleaseAsync(Guid checkoutSessionId, CancellationToken cancellationToken = default) =>
+        sp.ExecuteAsync("[inventory].[usp_Reservation_Release]", new { CheckoutSessionId = checkoutSessionId }, cancellationToken);
+
+    public async Task<int> ExtendAsync(Guid checkoutSessionId, DateTime expiresAt, CancellationToken cancellationToken = default) =>
+        await sp.ExecuteScalarAsync<int>("[inventory].[usp_Reservation_Extend]",
+            new { CheckoutSessionId = checkoutSessionId, ExpiresAt = expiresAt }, cancellationToken);
+
+    public Task CommitAsync(Guid checkoutSessionId, IReadOnlyList<VariantQty> items, long orderId, long byUserId,
+        CancellationToken cancellationToken = default) =>
+        sp.ExecuteAsync("[inventory].[usp_Reservation_Commit]", new
+        {
+            CheckoutSessionId = checkoutSessionId,
+            Items = Tvp.StockQty(items),
+            OrderId = orderId,
+            ByUserId = byUserId,
+        }, cancellationToken);
+
+    public async Task<int> ExpireStaleAsync(int batchSize, CancellationToken cancellationToken = default) =>
+        await sp.ExecuteScalarAsync<int>("[inventory].[usp_Reservation_ExpireStale]", new { BatchSize = batchSize }, cancellationToken);
 }
 
 internal sealed class PublicSellerRepository(IStoredProcedureExecutor sp) : IPublicSellerRepository
@@ -321,4 +349,9 @@ internal sealed class PublicSellerRepository(IStoredProcedureExecutor sp) : IPub
 
     public Task<IReadOnlyList<PublicSellerRecord>> ListAsync(int top, CancellationToken cancellationToken = default) =>
         sp.QueryAsync<PublicSellerRecord>("[sellers].[usp_Seller_ListPublic]", new { Top = top }, cancellationToken);
+
+    public Task<IReadOnlyList<Viento.Models.Sellers.SellerContactRecord>> GetContactsAsync(IReadOnlyList<long> sellerIds,
+        CancellationToken cancellationToken = default) =>
+        sp.QueryAsync<Viento.Models.Sellers.SellerContactRecord>("[sellers].[usp_Seller_GetContacts]",
+            new { SellerIds = Tvp.IdList(sellerIds) }, cancellationToken);
 }

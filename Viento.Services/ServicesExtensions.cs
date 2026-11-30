@@ -9,6 +9,7 @@ using Viento.Auth.Authorization;
 using Viento.Services.People;
 using Viento.Services.Sellers;
 using Viento.Services.Catalog;
+using Viento.Services.Commerce;
 using Viento.Services.Infrastructure;
 using Viento.Services.Infrastructure.Messaging;
 using Viento.Services.Infrastructure.Outbox;
@@ -70,6 +71,32 @@ public static class ServicesExtensions
         services.AddScoped<IProductModerationService, ProductModerationService>();
         services.AddScoped<IInventoryService, InventoryService>();
         services.AddScoped<IOutboxMessageHandler, ProductStatusChangedHandler>();
+
+        // Cart, promotions, checkout, payments and orders
+        services.Configure<CheckoutOptions>(configuration.GetSection(CheckoutOptions.SectionName));
+        services.Configure<PaymentOptions>(configuration.GetSection(PaymentOptions.SectionName));
+        services.AddScoped<CouponService>();
+        services.AddScoped<ICouponService>(sp => sp.GetRequiredService<CouponService>());
+        services.AddScoped<ICouponLoader>(sp => sp.GetRequiredService<CouponService>());
+        services.AddScoped<CartService>();
+        services.AddScoped<ICartService>(sp => sp.GetRequiredService<CartService>());
+        services.AddScoped<ICartReader>(sp => sp.GetRequiredService<CartService>());
+        services.AddScoped<IOrderPlacer, OrderPlacer>();
+        services.AddScoped<ICheckoutService, CheckoutService>();
+        services.AddScoped<IPaymentService, PaymentService>();
+        services.AddScoped<IOrderService, OrderService>();
+        services.AddScoped<IOutboxMessageHandler, OrderPlacedHandler>();
+        services.AddHostedService<CheckoutMaintenanceWorker>();
+
+        var payments = configuration.GetSection(PaymentOptions.SectionName).Get<PaymentOptions>() ?? new PaymentOptions();
+        if (payments.IsRazorpay)
+            services.AddHttpClient<IPaymentGateway, RazorpayGateway>(c =>
+            {
+                c.BaseAddress = new Uri(payments.Razorpay.BaseUrl.TrimEnd('/') + "/");
+                c.Timeout = TimeSpan.FromSeconds(20);
+            });
+        else
+            services.AddSingleton<IPaymentGateway, SimulatedGateway>();
 
         // Encrypts bank account numbers. Persist the key ring outside the app folder in production (see DataProtection:KeysPath).
         var dataProtection = services.AddDataProtection().SetApplicationName("Viento");

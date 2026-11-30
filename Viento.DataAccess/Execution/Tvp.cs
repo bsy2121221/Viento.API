@@ -26,4 +26,12 @@ internal static class Tvp
         }, ids.Distinct().Select((id, i) => new object?[] { id, i }));
 
     public static SqlMapper.ICustomQueryParameter IdList(IEnumerable<int> ids) => IdList(ids.Select(i => (long)i));
+
+    /// <summary>[inventory].[StockQtyTvp] (VariantId, Qty). Quantities of the same variant are added together.</summary>
+    public static SqlMapper.ICustomQueryParameter StockQty(IEnumerable<IRepositories.Commerce.VariantQty> items) =>
+        Create("[inventory].[StockQtyTvp]", t =>
+        {
+            t.Columns.Add("VariantId", typeof(long));
+            t.Columns.Add("Qty", typeof(int));
+        }, items.GroupBy(i => i.VariantId).Select(g => new object?[] { g.Key, g.Sum(x => x.Qty) }));
 }
