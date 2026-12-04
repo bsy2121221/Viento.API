@@ -75,7 +75,10 @@ public static class AuthExtensions
                 .RequireClaim(VientoClaims.Permission, Permissions.OrdersManage))
             .AddPolicy(Policies.PromotionsManage, p => p
                 .RequireRole(Roles.Admin, Roles.SuperAdmin)
-                .RequireClaim(VientoClaims.Permission, Permissions.PromotionsManage));
+                .RequireClaim(VientoClaims.Permission, Permissions.PromotionsManage))
+            .AddPolicy(Policies.ReturnsManage, p => p
+                .RequireRole(Roles.Admin, Roles.SuperAdmin)
+                .RequireClaim(VientoClaims.Permission, Permissions.ReturnsManage));
         // Policies.ApprovedSeller needs the database, so Viento.Services registers it (AddApplicationServices).
 
         return services;

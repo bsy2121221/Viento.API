@@ -278,11 +278,15 @@ internal sealed class OrderRepository(IStoredProcedureExecutor sp) : IOrderRepos
         }, paging, cancellationToken);
 
     public Task<PagedResult<SellerOrderListRecord>> ListForSellerAsync(long sellerId, OrderStatus? status, string? search, PagedRequest paging,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default) => ListForSellerAsync(sellerId, status, null, search, paging, cancellationToken);
+
+    public Task<PagedResult<SellerOrderListRecord>> ListForSellerAsync(long sellerId, OrderStatus? status, string? statuses, string? search,
+        PagedRequest paging, CancellationToken cancellationToken = default) =>
         sp.QueryPagedAsync<SellerOrderListRecord>("[ordering].[usp_SellerOrder_List]", new
         {
             SellerId = sellerId,
             Status = (byte?)status,
+            Statuses = statuses,
             Search = search,
             paging.PageNumber,
             paging.PageSize,
@@ -298,7 +302,11 @@ internal sealed class OrderRepository(IStoredProcedureExecutor sp) : IOrderRepos
             var sellerOrders = (await grid.ReadAsync<SellerOrderRecord>()).AsList();
             var items = (await grid.ReadAsync<OrderItemRecord>()).AsList();
             var history = (await grid.ReadAsync<OrderHistoryRecord>()).AsList();
-            return order is null ? null : new OrderData(order, addresses, sellerOrders, items, history);
+            var invoices = (await grid.ReadAsync<Viento.Models.Fulfilment.DocumentRefRecord>()).AsList();
+            var creditNotes = (await grid.ReadAsync<Viento.Models.Fulfilment.DocumentRefRecord>()).AsList();
+            var returns = (await grid.ReadAsync<Viento.Models.Fulfilment.OrderReturnRecord>()).AsList();
+            var cancellations = (await grid.ReadAsync<Viento.Models.Fulfilment.OrderCancellationRecord>()).AsList();
+            return order is null ? null : new OrderData(order, addresses, sellerOrders, items, history, invoices, creditNotes, returns, cancellations);
         }, cancellationToken);
 }
 

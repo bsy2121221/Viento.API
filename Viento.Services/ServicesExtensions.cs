@@ -10,6 +10,7 @@ using Viento.Services.People;
 using Viento.Services.Sellers;
 using Viento.Services.Catalog;
 using Viento.Services.Commerce;
+using Viento.Services.Fulfilment;
 using Viento.Services.Infrastructure;
 using Viento.Services.Infrastructure.Messaging;
 using Viento.Services.Infrastructure.Outbox;
@@ -97,6 +98,33 @@ public static class ServicesExtensions
             });
         else
             services.AddSingleton<IPaymentGateway, SimulatedGateway>();
+
+        // Fulfilment, shipping, cancellations, returns, refunds and GST documents
+        services.Configure<FulfilmentOptions>(configuration.GetSection(FulfilmentOptions.SectionName));
+        services.Configure<ShippingOptions>(configuration.GetSection(ShippingOptions.SectionName));
+        services.AddScoped<GstDocumentService>();
+        services.AddScoped<IGstDocumentService>(sp => sp.GetRequiredService<GstDocumentService>());
+        services.AddScoped<IGstDocumentIssuer>(sp => sp.GetRequiredService<GstDocumentService>());
+        services.AddScoped<RefundService>();
+        services.AddScoped<IRefundService>(sp => sp.GetRequiredService<RefundService>());
+        services.AddScoped<IRefundCreator>(sp => sp.GetRequiredService<RefundService>());
+        services.AddScoped<ShipmentBooker>();
+        services.AddScoped<IFulfilmentService, FulfilmentService>();
+        services.AddScoped<IReturnService, ReturnService>();
+        services.AddScoped<IOutboxMessageHandler, DirectNoticeHandler>();
+        services.AddHostedService<FulfilmentMaintenanceWorker>();
+
+        var shippingSettings = configuration.GetSection(ShippingOptions.SectionName).Get<ShippingOptions>() ?? new ShippingOptions();
+        if (shippingSettings.IsShiprocket)
+            services.AddHttpClient<IShippingProvider, ShiprocketProvider>(c =>
+            {
+                c.BaseAddress = new Uri(shippingSettings.Shiprocket.BaseUrl.TrimEnd('/') + "/");
+                c.Timeout = TimeSpan.FromSeconds(30);
+            });
+        else if (shippingSettings.IsNone)
+            services.AddSingleton<IShippingProvider, NoShippingProvider>();
+        else
+            services.AddSingleton<IShippingProvider, SimulatedShippingProvider>();
 
         // Encrypts bank account numbers. Persist the key ring outside the app folder in production (see DataProtection:KeysPath).
         var dataProtection = services.AddDataProtection().SetApplicationName("Viento");

@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Viento.Models.Catalog;
 using Viento.Models.Common;
+using Viento.Models.Fulfilment;
 
 namespace Viento.Models.Ordering;
 
@@ -147,6 +148,9 @@ public sealed class OrderRecord
     public string? BuyerEmail { get; init; }
     public DateTime PlacedAt { get; init; }
     public DateTime? PaidAt { get; init; }
+    public decimal RefundedTotal { get; init; }
+    public DateTime? DeliveredAt { get; init; }
+    public DateTime? CancelledAt { get; init; }
 }
 
 public sealed class OrderAddressRecord
@@ -180,6 +184,17 @@ public sealed class SellerOrderRecord
     public decimal ShippingFee { get; init; }
     public decimal TaxTotal { get; init; }
     public decimal Total { get; init; }
+    public int? WeightGrams { get; init; }
+    public decimal? LengthCm { get; init; }
+    public decimal? BreadthCm { get; init; }
+    public decimal? HeightCm { get; init; }
+    public DateTime? AcceptedAt { get; init; }
+    public DateTime? PackedAt { get; init; }
+    public DateTime? ReadyToShipAt { get; init; }
+    public DateTime? ShippedAt { get; init; }
+    public DateTime? DeliveredAt { get; init; }
+    public DateTime? CancelledAt { get; init; }
+    public DateTime CreatedAt { get; init; }
 }
 
 public sealed class OrderItemRecord
@@ -203,6 +218,8 @@ public sealed class OrderItemRecord
     public decimal LineTotal { get; init; }
     public byte ReturnPolicyDays { get; init; }
     public OrderStatus Status { get; init; }
+    public int ReturnedQty { get; init; }
+    public DateTime? CancelledAt { get; init; }
 }
 
 public sealed class OrderHistoryRecord
@@ -220,7 +237,11 @@ public sealed record OrderData(
     IReadOnlyList<OrderAddressRecord> Addresses,
     IReadOnlyList<SellerOrderRecord> SellerOrders,
     IReadOnlyList<OrderItemRecord> Items,
-    IReadOnlyList<OrderHistoryRecord> History);
+    IReadOnlyList<OrderHistoryRecord> History,
+    IReadOnlyList<DocumentRefRecord> Invoices,
+    IReadOnlyList<DocumentRefRecord> CreditNotes,
+    IReadOnlyList<OrderReturnRecord> Returns,
+    IReadOnlyList<OrderCancellationRecord> Cancellations);
 
 /// <summary>usp_Order_List row.</summary>
 public sealed class OrderListRecord
@@ -270,6 +291,11 @@ public sealed class SellerOrderListRecord
     public string? FirstItemName { get; init; }
     public string? FirstItemImageUrl { get; init; }
     public int LineCount { get; init; }
+    public DateTime? AcceptedAt { get; init; }
+    public DateTime? ShippedAt { get; init; }
+    public DateTime? DeliveredAt { get; init; }
+    public DateTime? CancelledAt { get; init; }
+    public int OpenReturns { get; init; }
 }
 
 public sealed record OrderListFilter(
@@ -301,6 +327,9 @@ public sealed class OrderListQuery : PagedRequest
     public OrderStatus? Status { get; init; }
     public PaymentStatus? PaymentStatus { get; init; }
     public PaymentMethod? PaymentMethod { get; init; }
+
+    /// <summary>Seller panel tabs: comma-separated statuses, e.g. "packed,readyToShip".</summary>
+    public string? Statuses { get; init; }
 
     /// <summary>Order number, buyer name or mobile (admin).</summary>
     public string? Search { get; init; }
@@ -454,6 +483,13 @@ public sealed class SellerOrderListItemResponse
     public string? ShipPincode { get; init; }
     public string? FirstItemName { get; init; }
     public string? FirstItemImageUrl { get; init; }
+
+    /// <summary>Placed orders: accept before this time or the order is cancelled automatically.</summary>
+    public DateTime? AcceptBy { get; init; }
+
+    public DateTime? ShippedAt { get; init; }
+    public DateTime? DeliveredAt { get; init; }
+    public int OpenReturns { get; init; }
 }
 
 public sealed class OrderResponse
@@ -489,6 +525,19 @@ public sealed class OrderResponse
 
     /// <summary>Online payments (buyer and admin): the gateway payment.</summary>
     public OrderPaymentResponse? Payment { get; init; }
+
+    public decimal RefundedTotal { get; init; }
+    public DateTime? DeliveredAt { get; init; }
+    public DateTime? CancelledAt { get; init; }
+
+    /// <summary>Buyer: at least one line can still be cancelled.</summary>
+    public bool CanCancel { get; init; }
+
+    /// <summary>Buyer: at least one line can be returned now.</summary>
+    public bool CanReturn { get; init; }
+
+    public IReadOnlyList<RefundSummaryResponse> Refunds { get; init; } = [];
+    public IReadOnlyList<OrderReturnSummaryResponse> Returns { get; init; } = [];
 }
 
 public sealed class OrderAddressResponse
@@ -522,6 +571,31 @@ public sealed class SellerOrderResponse
     public decimal Tax { get; init; }
     public decimal Total { get; init; }
     public IReadOnlyList<OrderItemResponse> Items { get; init; } = [];
+
+    public DateTime? AcceptedAt { get; init; }
+    public DateTime? PackedAt { get; init; }
+    public DateTime? ShippedAt { get; init; }
+    public DateTime? DeliveredAt { get; init; }
+    public DateTime? CancelledAt { get; init; }
+
+    /// <summary>Seller and admin, while Placed: accept before this time or the order is cancelled automatically.</summary>
+    public DateTime? AcceptBy { get; init; }
+
+    /// <summary>Seller and admin: the packed parcel.</summary>
+    public ParcelResponse? Parcel { get; init; }
+
+    /// <summary>Seller and admin: cash the courier collects for this parcel (cash on delivery).</summary>
+    public decimal? CodAmount { get; init; }
+
+    public IReadOnlyList<ShipmentResponse> Shipments { get; init; } = [];
+    public DocumentRefResponse? Invoice { get; init; }
+    public IReadOnlyList<DocumentRefResponse> CreditNotes { get; init; } = [];
+
+    /// <summary>
+    /// Seller and admin: what can be done now: accept, pack, createShipment, cancelShipment, dispatch, outForDelivery,
+    /// delivered, deliveryFailed, rto, cancel.
+    /// </summary>
+    public IReadOnlyList<string> AllowedActions { get; init; } = [];
 }
 
 public sealed class OrderItemResponse
@@ -543,6 +617,22 @@ public sealed class OrderItemResponse
     public decimal LineTotal { get; init; }
     public int ReturnPolicyDays { get; init; }
     public OrderStatus Status { get; init; }
+
+    /// <summary>Order line id (use it to cancel or return the line).</summary>
+    public long Id { get; init; }
+
+    public int ReturnedQty { get; init; }
+
+    /// <summary>Buyer: the line can still be cancelled.</summary>
+    public bool CanCancel { get; init; }
+
+    /// <summary>Buyer: how many units can be returned now (0 = none).</summary>
+    public int ReturnableQty { get; init; }
+
+    /// <summary>Last day of the return window (delivered lines that allow returns).</summary>
+    public DateTime? ReturnBy { get; init; }
+
+    public CancellationInfoResponse? Cancellation { get; init; }
 }
 
 public sealed class OrderHistoryResponse

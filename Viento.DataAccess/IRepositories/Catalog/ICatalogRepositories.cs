@@ -88,6 +88,14 @@ public interface IInventoryRepository
         CancellationToken cancellationToken = default);
 
     Task<int> ExpireStaleAsync(int batchSize, CancellationToken cancellationToken = default);
+
+    /// <summary>Puts units back on hand. <paramref name="reason"/>: Cancellation or Return.</summary>
+    Task RestockAsync(IReadOnlyList<Commerce.VariantQty> items, StockChangeReason reason, string refType, long refId, string? note, long? byUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Takes exchange replacement units out of available stock (throws Inventory.InsufficientStock).</summary>
+    Task DeductAsync(IReadOnlyList<Commerce.VariantQty> items, string refType, long refId, string? note, long? byUserId,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>Public (storefront) reads of the sellers schema.</summary>
@@ -99,6 +107,9 @@ public interface IPublicSellerRepository
     Task<IReadOnlyList<PublicSellerRecord>> ListAsync(int top, CancellationToken cancellationToken = default);
 
     /// <summary>Owner mobile and email of each seller, for new-order alerts.</summary>
+    /// <summary>Legal name, tax ids, contacts and addresses for shipping labels and GST invoices.</summary>
+    Task<Viento.Models.Fulfilment.SellerShippingProfile?> GetShippingProfileAsync(long sellerId, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Viento.Models.Sellers.SellerContactRecord>> GetContactsAsync(IReadOnlyList<long> sellerIds,
         CancellationToken cancellationToken = default);
 }

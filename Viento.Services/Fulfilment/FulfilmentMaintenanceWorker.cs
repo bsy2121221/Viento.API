@@ -1,0 +1,64 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Viento.Services.Fulfilment;
+
+/// <summary>
+/// Background job (every <see cref="FulfilmentOptions.MaintenanceIntervalSeconds"/>):
+/// 1. cancels and refunds seller orders not accepted within the SLA (<see cref="FulfilmentOptions.AcceptSlaHours"/>),
+/// 2. sends new gateway refunds, retries failed ones and checks pending ones,
+/// 3. checks tracking with the provider for parcels without a recent webhook (missed webhook fallback).
+/// </summary>
+internal sealed class FulfilmentMaintenanceWorker(
+    IServiceScopeFactory scopeFactory,
+    IOptions<FulfilmentOptions> options,
+    ILogger<FulfilmentMaintenanceWorker> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(15, options.Value.MaintenanceIntervalSeconds)));
+        do
+        {
+            try
+            {
+                await RunOnceAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Fulfilment maintenance run failed.");
+            }
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    private async Task RunOnceAsync(CancellationToken cancellationToken)
+    {
+        // Each step gets its own scope (and so its own unit of work).
+        int cancelled, refunded, tracked;
+        await using (var scope = scopeFactory.CreateAsyncScope())
+            cancelled = await scope.ServiceProvider.GetRequiredService<IFulfilmentService>().AutoCancelOverdueAsync(cancellationToken);
+        await using (var scope = scopeFactory.CreateAsyncScope())
+            refunded = await scope.ServiceProvider.GetRequiredService<IRefundService>().ProcessDueAsync(cancellationToken);
+        await using (var scope = scopeFactory.CreateAsyncScope())
+            tracked = await scope.ServiceProvider.GetRequiredService<IFulfilmentService>().PollTrackingAsync(cancellationToken);
+
+        if (cancelled + refunded + tracked > 0)
+            logger.LogInformation("Fulfilment maintenance: {Cancelled} orders auto-cancelled, {Refunded} refunds completed, {Tracked} tracking updates.",
+                cancelled, refunded, tracked);
+    }
+}

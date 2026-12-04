@@ -62,6 +62,10 @@ public interface IOrderRepository
     Task<PagedResult<SellerOrderListRecord>> ListForSellerAsync(long sellerId, OrderStatus? status, string? search, PagedRequest paging,
         CancellationToken cancellationToken = default);
 
+    /// <param name="statuses">Comma-separated status numbers (seller panel tabs).</param>
+    Task<PagedResult<SellerOrderListRecord>> ListForSellerAsync(long sellerId, OrderStatus? status, string? statuses, string? search,
+        PagedRequest paging, CancellationToken cancellationToken = default);
+
     Task<OrderData?> GetAsync(string orderNumber, long? userId, long? sellerId, CancellationToken cancellationToken = default);
 }
 

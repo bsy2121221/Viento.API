@@ -333,6 +333,29 @@ internal sealed class InventoryRepository(IStoredProcedureExecutor sp) : IInvent
 
     public async Task<int> ExpireStaleAsync(int batchSize, CancellationToken cancellationToken = default) =>
         await sp.ExecuteScalarAsync<int>("[inventory].[usp_Reservation_ExpireStale]", new { BatchSize = batchSize }, cancellationToken);
+
+    public Task RestockAsync(IReadOnlyList<VariantQty> items, StockChangeReason reason, string refType, long refId, string? note, long? byUserId,
+        CancellationToken cancellationToken = default) =>
+        sp.ExecuteAsync("[inventory].[usp_Stock_Restock]", new
+        {
+            Items = Tvp.StockQty(items),
+            Reason = (byte)reason,
+            RefType = refType,
+            RefId = refId,
+            Note = note is { Length: > 200 } ? note[..200] : note,
+            ByUserId = byUserId,
+        }, cancellationToken);
+
+    public Task DeductAsync(IReadOnlyList<VariantQty> items, string refType, long refId, string? note, long? byUserId,
+        CancellationToken cancellationToken = default) =>
+        sp.ExecuteAsync("[inventory].[usp_Stock_Deduct]", new
+        {
+            Items = Tvp.StockQty(items),
+            RefType = refType,
+            RefId = refId,
+            Note = note is { Length: > 200 } ? note[..200] : note,
+            ByUserId = byUserId,
+        }, cancellationToken);
 }
 
 internal sealed class PublicSellerRepository(IStoredProcedureExecutor sp) : IPublicSellerRepository
@@ -349,6 +372,14 @@ internal sealed class PublicSellerRepository(IStoredProcedureExecutor sp) : IPub
 
     public Task<IReadOnlyList<PublicSellerRecord>> ListAsync(int top, CancellationToken cancellationToken = default) =>
         sp.QueryAsync<PublicSellerRecord>("[sellers].[usp_Seller_ListPublic]", new { Top = top }, cancellationToken);
+
+    public Task<Viento.Models.Fulfilment.SellerShippingProfile?> GetShippingProfileAsync(long sellerId, CancellationToken cancellationToken = default) =>
+        sp.QueryMultipleAsync("[sellers].[usp_Seller_GetShippingProfile]", new { SellerId = sellerId }, async grid =>
+        {
+            var seller = await grid.ReadSingleOrDefaultAsync<Viento.Models.Fulfilment.SellerShippingProfileRecord>();
+            var addresses = (await grid.ReadAsync<Viento.Models.Fulfilment.SellerProfileAddressRecord>()).AsList();
+            return seller is null ? null : new Viento.Models.Fulfilment.SellerShippingProfile(seller, addresses);
+        }, cancellationToken);
 
     public Task<IReadOnlyList<Viento.Models.Sellers.SellerContactRecord>> GetContactsAsync(IReadOnlyList<long> sellerIds,
         CancellationToken cancellationToken = default) =>

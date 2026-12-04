@@ -13,7 +13,11 @@ using Viento.Models.Payments;
 namespace Viento.Services.Commerce;
 
 /// <summary>A verified webhook event, in gateway-neutral form.</summary>
-internal sealed record GatewayWebhookEvent(string EventId, string EventType, GatewayPayment? Payment, string? GatewayOrderId);
+internal sealed record GatewayWebhookEvent(string EventId, string EventType, GatewayPayment? Payment, string? GatewayOrderId,
+    GatewayRefund? Refund = null);
+
+/// <summary>A refund as reported by the gateway. Status: processed, pending or failed.</summary>
+internal sealed record GatewayRefund(string RefundId, string PaymentId, long AmountPaise, string Status, string? Receipt);
 
 /// <summary>
 /// An online payment gateway. Razorpay in test/live mode, or the simulated gateway for development (no keys needed).
@@ -37,6 +41,14 @@ internal interface IPaymentGateway
     Task<GatewayPayment> CaptureAsync(string paymentId, long amountPaise, string currency, CancellationToken cancellationToken);
 
     bool VerifyWebhookSignature(string rawBody, string? signature);
+
+    /// <summary>
+    /// Refunds part or all of a captured payment back to the buyer's original method. <paramref name="receipt"/> (our
+    /// refund number) makes a retry safe: if a refund with that receipt already exists on the payment, it is returned.
+    /// </summary>
+    Task<GatewayRefund> RefundAsync(string paymentId, long amountPaise, string receipt, CancellationToken cancellationToken);
+
+    Task<GatewayRefund?> GetRefundAsync(string paymentId, string refundId, CancellationToken cancellationToken);
 }
 
 /// <summary>Razorpay webhook/payment JSON helpers, shared by both gateways.</summary>
@@ -51,6 +63,15 @@ internal static class RazorpayFormat
         var expected = Encoding.ASCII.GetBytes(Hmac(secret, rawBody));
         var given = Encoding.ASCII.GetBytes(signature.Trim().ToLowerInvariant());
         return CryptographicOperations.FixedTimeEquals(expected, given);
+    }
+
+    public static GatewayRefund? ReadRefund(JsonNode? entity)
+    {
+        var id = entity?["id"]?.GetValue<string>();
+        var paymentId = entity?["payment_id"]?.GetValue<string>();
+        if (id is null || paymentId is null) return null;
+        return new GatewayRefund(id, paymentId, entity?["amount"]?.GetValue<long>() ?? 0, entity?["status"]?.GetValue<string>() ?? "pending",
+            entity?["receipt"]?.GetValue<string>());
     }
 
     public static GatewayPayment? ReadPayment(JsonNode? entity)
@@ -96,6 +117,7 @@ internal static class RazorpayFormat
         if (string.IsNullOrWhiteSpace(type)) return null;
 
         var payment = ReadPayment(root?["payload"]?["payment"]?["entity"]);
+        var refund = ReadRefund(root?["payload"]?["refund"]?["entity"]);
         var orderId = root?["payload"]?["order"]?["entity"]?["id"]?.GetValue<string>() ?? payment?.GatewayOrderId;
 
         // Razorpay sends the event id in the X-Razorpay-Event-Id header; fall back to a hash of the body.
@@ -104,7 +126,7 @@ internal static class RazorpayFormat
             : "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rawBody)));
         if (eventId.Length > 100) eventId = eventId[..100];
 
-        return new GatewayWebhookEvent(eventId, type, payment, orderId);
+        return new GatewayWebhookEvent(eventId, type, payment, orderId, refund);
     }
 
     /// <summary>A webhook body in Razorpay's format (used by the simulated gateway).</summary>
@@ -177,6 +199,30 @@ internal sealed class RazorpayGateway(HttpClient http, IOptions<PaymentOptions> 
     public bool VerifyWebhookSignature(string rawBody, string? signature) =>
         RazorpayFormat.SignatureMatches(_options.WebhookSecret, rawBody, signature);
 
+    public async Task<GatewayRefund> RefundAsync(string paymentId, long amountPaise, string receipt, CancellationToken cancellationToken)
+    {
+        // A retry after a lost response must not refund twice: look for a refund with our receipt first.
+        using (var existing = await SendAsync(HttpMethod.Get, $"payments/{Uri.EscapeDataString(paymentId)}/refunds?count=100", null, cancellationToken))
+        {
+            var list = await existing.Content.ReadFromJsonAsync<JsonNode>(cancellationToken);
+            var match = (list?["items"]?.AsArray() ?? []).Select(RazorpayFormat.ReadRefund)
+                .FirstOrDefault(r => r is not null && string.Equals(r.Receipt, receipt, StringComparison.Ordinal));
+            if (match is not null) return match;
+        }
+
+        using var response = await SendAsync(HttpMethod.Post, $"payments/{Uri.EscapeDataString(paymentId)}/refund",
+            new { amount = amountPaise, speed = "normal", receipt, notes = new { refund = receipt } }, cancellationToken);
+        var json = await response.Content.ReadFromJsonAsync<JsonNode>(cancellationToken);
+        return RazorpayFormat.ReadRefund(json) ?? throw new InvalidOperationException("Razorpay returned an unexpected refund response.");
+    }
+
+    public async Task<GatewayRefund?> GetRefundAsync(string paymentId, string refundId, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Get, $"payments/{Uri.EscapeDataString(paymentId)}/refunds/{Uri.EscapeDataString(refundId)}",
+            null, cancellationToken);
+        return RazorpayFormat.ReadRefund(await response.Content.ReadFromJsonAsync<JsonNode>(cancellationToken));
+    }
+
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(_options.KeyId) || string.IsNullOrWhiteSpace(_options.KeySecret))
@@ -239,6 +285,16 @@ internal sealed class SimulatedGateway(IOptions<PaymentOptions> options) : IPaym
 
     public bool VerifyWebhookSignature(string rawBody, string? signature) =>
         RazorpayFormat.SignatureMatches(_options.WebhookSecret, rawBody, signature);
+
+    private static readonly ConcurrentDictionary<string, GatewayRefund> Refunds = new();
+
+    /// <summary>Simulated refunds are processed at once (no money moves). The same receipt always returns the same refund.</summary>
+    public Task<GatewayRefund> RefundAsync(string paymentId, long amountPaise, string receipt, CancellationToken cancellationToken) =>
+        Task.FromResult(Refunds.GetOrAdd(receipt, _ => new GatewayRefund("rfnd_sim_" + Guid.NewGuid().ToString("N")[..14], paymentId, amountPaise,
+            "processed", receipt)));
+
+    public Task<GatewayRefund?> GetRefundAsync(string paymentId, string refundId, CancellationToken cancellationToken) =>
+        Task.FromResult(Refunds.Values.FirstOrDefault(r => r.RefundId == refundId));
 
     /// <summary>Records a simulated payment attempt on the order and returns it.</summary>
     public GatewayPayment Pay(string gatewayOrderId, long amountPaise, string currency, bool success, string method)

@@ -35,6 +35,7 @@ internal sealed class PaymentService(
     IPaymentGateway gateway,
     IOrderPlacer placer,
     IMemoryCache cache,
+    Fulfilment.IRefundCreator refunds,
     Microsoft.Extensions.Options.IOptions<PaymentOptions> options,
     ILogger<PaymentService> logger) : IPaymentService
 {
@@ -151,6 +152,9 @@ internal sealed class PaymentService(
 
     private async Task<string> ProcessEventAsync(GatewayWebhookEvent e, CancellationToken cancellationToken)
     {
+        if (e.EventType.StartsWith("refund.", StringComparison.Ordinal))
+            return e.Refund is null ? $"ignored: {e.EventType} has no refund" : await refunds.HandleGatewayRefundAsync(e.Refund, cancellationToken);
+
         if (e.GatewayOrderId is null) return $"ignored: {e.EventType} has no order id";
 
         var data = await payments.GetAsync(null, gateway.Name, e.GatewayOrderId, null, null, cancellationToken);

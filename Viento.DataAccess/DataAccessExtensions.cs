@@ -14,6 +14,8 @@ using Viento.DataAccess.IRepositories.Catalog;
 using Viento.DataAccess.Repositories.Catalog;
 using Viento.DataAccess.IRepositories.Commerce;
 using Viento.DataAccess.Repositories.Commerce;
+using Viento.DataAccess.IRepositories.Fulfilment;
+using Viento.DataAccess.Repositories.Fulfilment;
 
 namespace Viento.DataAccess;
 
@@ -60,6 +62,11 @@ public static class DataAccessExtensions
         services.AddScoped<ICouponRepository, CouponRepository>();
         services.AddScoped<IOrderRepository, OrderRepository>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
+
+        // Fulfilment, shipping, returns and refunds
+        services.AddScoped<IFulfilmentRepository, FulfilmentRepository>();
+        services.AddScoped<IShippingRepository, ShippingRepository>();
+        services.AddScoped<IRefundRepository, RefundRepository>();
 
         return services;
     }

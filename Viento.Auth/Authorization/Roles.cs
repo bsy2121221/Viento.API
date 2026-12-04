@@ -34,6 +34,9 @@ public static class Policies
 
     /// <summary>Admin with the promotions.manage permission (coupons).</summary>
     public const string PromotionsManage = "PromotionsManage";
+
+    /// <summary>Admin with the returns.manage permission (returns, refunds and stuck payments).</summary>
+    public const string ReturnsManage = "ReturnsManage";
 }
 
 /// <summary>Admin permission codes. Must match the rows seeded into [identity].[Permissions].</summary>
@@ -44,6 +47,7 @@ public static class Permissions
     public const string CatalogApprove = "catalog.approve";
     public const string OrdersManage = "orders.manage";
     public const string PromotionsManage = "promotions.manage";
+    public const string ReturnsManage = "returns.manage";
 }
 
 /// <summary>Custom claim types issued in the access token.</summary>
