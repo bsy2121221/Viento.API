@@ -14,6 +14,7 @@ using Viento.Models.Ordering;
 using Viento.Models.Sellers;
 using Viento.Services.Commerce;
 using Viento.Services.Infrastructure.Storage;
+using Viento.Services.Notifications;
 using Viento.Services.Sellers;
 
 namespace Viento.Services.Fulfilment;
@@ -178,13 +179,18 @@ internal sealed partial class ReturnService(
                 last4, ifsc, lines, images), cancellationToken);
             var contact = (await sellerInfo.GetContactsAsync([so.SellerId], cancellationToken)).FirstOrDefault();
             if (contact is not null)
-                await outbox.EnqueueNoticeAsync(new DirectNotice(contact.OwnerMobileE164, contact.Email,
-                    $"VIENTO Seller: {(request.Type == ReturnType.Exchange ? "Exchange" : "Return")} request {r.ReturnNumber} for {so.SubOrderNumber}. Please approve or reject it in your seller panel.",
-                    $"Return request {r.ReturnNumber}",
-                    $"The buyer has asked to {(request.Type == ReturnType.Exchange ? "exchange" : "return")} items of order {so.SubOrderNumber} (reason: {reason}). Please review it in your seller panel."),
+                await outbox.EnqueueNoticeAsync(Notices.Make(TemplateCodes.SellerReturnRequested, null, contact.OwnerMobileE164, contact.Email,
+                    contact.OwnerFirstName, Notices.SellerReturnLink(r.ReturnNumber),
+                    ("returnNumber", r.ReturnNumber),
+                    ("subOrderNumber", so.SubOrderNumber),
+                    ("requestType", request.Type == ReturnType.Exchange ? "exchange" : "return"),
+                    ("reason", reason)),
                     cancellationToken);
-            await outbox.EnqueueNoticeAsync(Notices.Buyer(order.Order.BuyerMobile, order.Order.BuyerEmail, $"Return {r.ReturnNumber} requested",
-                $"We have received your {(request.Type == ReturnType.Exchange ? "exchange" : "return")} request {r.ReturnNumber}. The seller will review it within 48 hours."),
+            await outbox.EnqueueNoticeAsync(Notices.Make(TemplateCodes.ReturnRequested, order.Order.UserId, order.Order.BuyerMobile, order.Order.BuyerEmail,
+                order.Order.BuyerName, Notices.ReturnLink(r.ReturnNumber),
+                ("returnNumber", r.ReturnNumber),
+                ("orderNumber", order.Order.OrderNumber),
+                ("requestType", request.Type == ReturnType.Exchange ? "exchange" : "return")),
                 cancellationToken);
             return r;
         }, cancellationToken);
@@ -259,9 +265,8 @@ internal sealed partial class ReturnService(
                 await fulfilment.SetReturnStatusAsync(r.Id, "1", ReturnStatus.Approved, request.Note, null, sellerId, userId, cancellationToken);
                 if (r.Type == ReturnType.Exchange)
                     await inventory.DeductAsync(ExchangeUnits(data), "Exchange", r.Id, $"Replacement for {r.ReturnNumber}", userId, cancellationToken);
-                await outbox.EnqueueNoticeAsync(Notices.Buyer(r.BuyerMobile, r.BuyerEmail, $"Return {r.ReturnNumber} approved",
-                    $"Your {(r.Type == ReturnType.Exchange ? "exchange" : "return")} request {r.ReturnNumber} has been approved. " +
-                    (provider.IsAvailable ? "A courier will pick up the items; please keep them packed with the tags." : "The seller will arrange the pickup.")),
+                await outbox.EnqueueNoticeAsync(BuyerNotice(r, TemplateCodes.ReturnApproved,
+                    ("pickupText", provider.IsAvailable ? "A courier will pick up the items; please keep them packed with the tags." : "The seller will arrange the pickup.")),
                     cancellationToken);
                 return 0;
             }, cancellationToken);
@@ -280,8 +285,7 @@ internal sealed partial class ReturnService(
             await WithUnitOfWorkAsync(async () =>
             {
                 await fulfilment.SetReturnStatusAsync(r.Id, "1", ReturnStatus.Rejected, request.Note.Trim(), null, sellerId, userId, cancellationToken);
-                await outbox.EnqueueNoticeAsync(Notices.Buyer(r.BuyerMobile, r.BuyerEmail, $"Return {r.ReturnNumber} not approved",
-                    $"Your return request {r.ReturnNumber} was not approved: {request.Note.Trim()}. Contact VIENTO support if you need help."), cancellationToken);
+                await outbox.EnqueueNoticeAsync(BuyerNotice(r, TemplateCodes.ReturnRejected, ("reason", request.Note.Trim().TrimEnd('.'))), cancellationToken);
                 return 0;
             }, cancellationToken);
             return null;
@@ -294,8 +298,7 @@ internal sealed partial class ReturnService(
             await WithUnitOfWorkAsync(async () =>
             {
                 await fulfilment.SetReturnStatusAsync(r.Id, "2,4", ReturnStatus.PickedUp, null, null, sellerId, userId, cancellationToken);
-                await outbox.EnqueueNoticeAsync(Notices.Buyer(r.BuyerMobile, r.BuyerEmail, $"Return {r.ReturnNumber} picked up",
-                    $"The items of your return {r.ReturnNumber} have been picked up."), cancellationToken);
+                await outbox.EnqueueNoticeAsync(BuyerNotice(r, TemplateCodes.ReturnPickedUp), cancellationToken);
                 return 0;
             }, cancellationToken);
             return null;
@@ -341,13 +344,11 @@ internal sealed partial class ReturnService(
                     var how = r.RefundMethod == RefundMethod.Source
                         ? "to your original payment method"
                         : $"to your bank account ending {r.BankAccountLast4} within 3 working days";
-                    await outbox.EnqueueNoticeAsync(Notices.Buyer(r.BuyerMobile, r.BuyerEmail, $"Return {r.ReturnNumber}: refund started",
-                        $"The seller has received your return {r.ReturnNumber}. A refund of {Notices.Rupees(r.RefundAmount)} has been started {how}."),
-                        cancellationToken);
+                    await outbox.EnqueueNoticeAsync(BuyerNotice(r, TemplateCodes.ReturnRefundStarted,
+                        ("amount", Notices.Rupees(r.RefundAmount)), ("refundHow", how)), cancellationToken);
                 }
                 else
-                    await outbox.EnqueueNoticeAsync(Notices.Buyer(r.BuyerMobile, r.BuyerEmail, $"Exchange {r.ReturnNumber} received",
-                        $"The seller has received the items of your exchange {r.ReturnNumber}. Your replacement will be shipped soon."), cancellationToken);
+                    await outbox.EnqueueNoticeAsync(BuyerNotice(r, TemplateCodes.ExchangeReceived), cancellationToken);
                 return 0;
             }, cancellationToken);
 
@@ -391,9 +392,9 @@ internal sealed partial class ReturnService(
                     if (labelKey is not null) await shipping.UpdateAsync(created.Shipment.Id, labelFileKey: labelKey, cancellationToken: cancellationToken);
                     await fulfilment.SetReturnStatusAsync(r.Id, "6", ReturnStatus.ReplacementShipped, $"{values.CourierName} AWB {values.Awb}", null, sellerId,
                         userId, cancellationToken);
-                    await outbox.EnqueueNoticeAsync(Notices.Buyer(r.BuyerMobile, r.BuyerEmail, $"Replacement for {r.ReturnNumber} shipped",
-                        $"Your replacement for {r.ReturnNumber} has been shipped with {values.CourierName}, AWB {values.Awb}." +
-                        (values.TrackingUrl is null ? "" : $" Track: {values.TrackingUrl}")), cancellationToken);
+                    await outbox.EnqueueNoticeAsync(BuyerNotice(r, TemplateCodes.ExchangeReplacementShipped,
+                        ("courier", values.CourierName), ("awb", values.Awb), ("trackingUrl", values.TrackingUrl),
+                        ("trackText", values.TrackingUrl is null ? string.Empty : $"Track: {values.TrackingUrl}")), cancellationToken);
                     return 0;
                 }, cancellationToken);
             }
@@ -413,8 +414,7 @@ internal sealed partial class ReturnService(
             await WithUnitOfWorkAsync(async () =>
             {
                 await fulfilment.SetReturnStatusAsync(r.Id, "9", ReturnStatus.Completed, "Replacement delivered", null, sellerId, userId, cancellationToken);
-                await outbox.EnqueueNoticeAsync(Notices.Buyer(r.BuyerMobile, r.BuyerEmail, $"Exchange {r.ReturnNumber} completed",
-                    $"Your replacement for {r.ReturnNumber} has been delivered. Thank you for shopping with VIENTO."), cancellationToken);
+                await outbox.EnqueueNoticeAsync(BuyerNotice(r, TemplateCodes.ExchangeCompleted), cancellationToken);
                 return 0;
             }, cancellationToken);
             return null;
@@ -551,6 +551,12 @@ internal sealed partial class ReturnService(
         var seller = await sellers.GetByOwnerAsync(userId, cancellationToken);
         return seller is { Status: SellerStatus.Approved } ? seller.Id : SellerNotApproved;
     }
+
+    /// <summary>A templated notification to the buyer about their return; returnNumber, orderNumber and requestType are always filled.</summary>
+    private static Notifications.NotificationRequest BuyerNotice(ReturnRecord r, string templateCode, params (string Key, string? Value)[] data) =>
+        Notices.Make(templateCode, r.UserId, r.BuyerMobile, r.BuyerEmail, r.BuyerName, Notices.ReturnLink(r.ReturnNumber),
+            [("returnNumber", r.ReturnNumber), ("orderNumber", r.OrderNumber), ("subOrderNumber", r.SubOrderNumber),
+             ("requestType", r.Type == ReturnType.Exchange ? "exchange" : "return"), .. data]);
 
     private async Task<T> WithUnitOfWorkAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken)
     {

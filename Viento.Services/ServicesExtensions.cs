@@ -15,6 +15,10 @@ using Viento.Services.Infrastructure;
 using Viento.Services.Infrastructure.Messaging;
 using Viento.Services.Infrastructure.Outbox;
 using Viento.Services.Infrastructure.Storage;
+using Viento.Services.Notifications;
+using Viento.Services.Support;
+using Viento.Services.Reviews;
+using Viento.Services.Content;
 
 namespace Viento.Services;
 
@@ -33,6 +37,31 @@ public static class ServicesExtensions
         // Outbox
         services.Configure<OutboxOptions>(configuration.GetSection(OutboxOptions.SectionName));
         services.AddHostedService<OutboxDispatcher>();
+
+        // Notifications: templates, in-app bell, delivery logs, preferences. Every module queues "Notifications.Send".
+        services.Configure<NotificationOptions>(configuration.GetSection(NotificationOptions.SectionName));
+        services.AddScoped<INotificationTemplateCache, NotificationTemplateCache>();
+        services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<INotificationAdminService, NotificationAdminService>();
+        services.AddScoped<IOutboxMessageHandler, NotificationSendHandler>();
+
+        // Content: banners, home sections, CMS pages, platform settings
+        services.Configure<ContentOptions>(configuration.GetSection(ContentOptions.SectionName));
+        services.AddSingleton<IContentCache, ContentCache>();
+        services.AddScoped<ContentService>();
+        services.AddScoped<IContentService>(sp => sp.GetRequiredService<ContentService>());
+        services.AddScoped<IPlatformSettings>(sp => sp.GetRequiredService<ContentService>());
+        services.AddScoped<IContentAdminService, ContentAdminService>();
+
+        // Reviews, ratings and product Q&A
+        services.Configure<ReviewOptions>(configuration.GetSection(ReviewOptions.SectionName));
+        services.AddScoped<IReviewService, ReviewService>();
+
+        // Support tickets (buyer/seller <-> admin)
+        services.Configure<SupportOptions>(configuration.GetSection(SupportOptions.SectionName));
+        services.AddScoped<ITicketService, TicketService>();
+        services.AddHostedService<SupportMaintenanceWorker>();
 
         // Business services (add each module's services here).
         services.AddScoped<ISystemService, SystemService>();

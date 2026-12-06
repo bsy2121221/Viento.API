@@ -1,3 +1,4 @@
+using Viento.Services.Notifications;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
@@ -357,8 +358,8 @@ internal static class CatalogEvents
         JsonSerializer.Deserialize<ProductStatusChangedEvent>(message.Payload, Json);
 }
 
-/// <summary>SMS to the seller when an admin approves, rejects, disables or reinstates a product. Runs from the outbox dispatcher.</summary>
-internal sealed class ProductStatusChangedHandler(ISmsSender sms, ILogger<ProductStatusChangedHandler> logger) : IOutboxMessageHandler
+/// <summary>Tells the seller when an admin approves, rejects, disables or reinstates a product (seller.product.* templates).</summary>
+internal sealed class ProductStatusChangedHandler(INotificationDispatcher dispatcher, ILogger<ProductStatusChangedHandler> logger) : IOutboxMessageHandler
 {
     public string MessageType => CatalogEvents.ProductStatusChanged;
 
@@ -366,20 +367,27 @@ internal sealed class ProductStatusChangedHandler(ISmsSender sms, ILogger<Produc
     {
         var e = CatalogEvents.Read(message) ?? throw new InvalidOperationException("Empty product status payload.");
         var name = e.ProductName.Length > 40 ? e.ProductName[..40] + "..." : e.ProductName;
-        var text = e.ToStatus switch
+        var code = e.ToStatus switch
         {
-            ProductStatus.Live when e.FromStatus == ProductStatus.Disabled => $"Your product \"{name}\" ({e.ProductCode}) is live again.",
-            ProductStatus.Live => $"Your product \"{name}\" ({e.ProductCode}) is approved and now live on VIENTO.",
-            ProductStatus.Rejected => $"Your product \"{name}\" ({e.ProductCode}) was not approved. Reason: {e.Reason} Edit it and send it again.",
-            ProductStatus.Disabled => $"Your product \"{name}\" ({e.ProductCode}) was taken off VIENTO. Reason: {e.Reason}",
+            ProductStatus.Live => TemplateCodes.SellerProductApproved,
+            ProductStatus.Rejected => TemplateCodes.SellerProductRejected,
+            ProductStatus.Disabled => TemplateCodes.SellerProductDisabled,
             _ => null,
         };
-        if (text is null)
+        if (code is null)
         {
             logger.LogDebug("No notification for product {ProductCode} moving to {Status}.", e.ProductCode, e.ToStatus);
             return;
         }
 
-        await sms.SendAsync(new SmsMessage(e.OwnerMobileE164, $"VIENTO: {text}"), cancellationToken);
+        await dispatcher.DispatchAsync(new NotificationRequest(code,
+            new NotificationRecipient(null, e.OwnerMobileE164, null),
+            new Dictionary<string, string?>
+            {
+                ["productName"] = name,
+                ["productCode"] = e.ProductCode,
+                ["statusText"] = e.FromStatus == ProductStatus.Disabled ? "is live again" : "is approved and now live on VIENTO",
+                ["reason"] = e.Reason?.Trim().TrimEnd('.'),
+            }, $"/seller/products/{e.ProductId}"), message.MessageId.ToString("N"), cancellationToken);
     }
 }

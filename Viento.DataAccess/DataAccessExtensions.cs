@@ -16,6 +16,14 @@ using Viento.DataAccess.IRepositories.Commerce;
 using Viento.DataAccess.Repositories.Commerce;
 using Viento.DataAccess.IRepositories.Fulfilment;
 using Viento.DataAccess.Repositories.Fulfilment;
+using Viento.DataAccess.IRepositories.Notifications;
+using Viento.DataAccess.Repositories.Notifications;
+using Viento.DataAccess.IRepositories.Support;
+using Viento.DataAccess.Repositories.Support;
+using Viento.DataAccess.IRepositories.Reviews;
+using Viento.DataAccess.Repositories.Reviews;
+using Viento.DataAccess.IRepositories.Content;
+using Viento.DataAccess.Repositories.Content;
 
 namespace Viento.DataAccess;
 
@@ -67,6 +75,20 @@ public static class DataAccessExtensions
         services.AddScoped<IFulfilmentRepository, FulfilmentRepository>();
         services.AddScoped<IShippingRepository, ShippingRepository>();
         services.AddScoped<IRefundRepository, RefundRepository>();
+
+        // Notifications
+        services.AddScoped<INotificationRepository, NotificationRepository>();
+
+        // Content
+        services.AddScoped<IContentRepository, ContentRepository>();
+
+        // Reviews
+        services.AddScoped<IReviewRepository, ReviewRepository>();
+        services.AddScoped<IReviewOrderLookup, ReviewOrderLookup>();
+        services.AddScoped<IRatingSummaryWriter, RatingSummaryWriter>();
+
+        // Support
+        services.AddScoped<ITicketRepository, TicketRepository>();
 
         return services;
     }

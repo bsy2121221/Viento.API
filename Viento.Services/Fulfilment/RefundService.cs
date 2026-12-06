@@ -11,6 +11,7 @@ using Viento.Models.Fulfilment;
 using Viento.Models.Ordering;
 using Viento.Models.Payments;
 using Viento.Services.Commerce;
+using Viento.Services.Notifications;
 using Viento.Services.Sellers;
 
 namespace Viento.Services.Fulfilment;
@@ -218,8 +219,13 @@ internal sealed class RefundService(
                     : $"It has been sent to your bank account ending {r.BankAccountLast4} (UTR {utr}).";
                 var forOrder = r.OrderNumber is null ? "" : $" for order {r.OrderNumber}";
                 if (buyer is not null)
-                    await outbox.EnqueueNoticeAsync(Notices.Buyer(buyer.User.MobileE164, buyer.User.Email, $"Refund {r.RefundNumber} processed",
-                        $"Your refund {r.RefundNumber} of {Notices.Rupees(r.Amount)}{forOrder} has been processed. {where}"), cancellationToken);
+                    await outbox.EnqueueNoticeAsync(Notices.Make(TemplateCodes.RefundProcessed, r.UserId, buyer.User.MobileE164, buyer.User.Email, null,
+                        r.OrderNumber is null ? "/orders" : Notices.OrderLink(r.OrderNumber),
+                        ("refundNumber", r.RefundNumber),
+                        ("amount", Notices.Rupees(r.Amount)),
+                        ("orderNumber", r.OrderNumber),
+                        ("forOrder", forOrder),
+                        ("whereText", where)), cancellationToken);
             }
             await unitOfWork.CommitAsync(cancellationToken);
 

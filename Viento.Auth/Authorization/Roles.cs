@@ -37,6 +37,18 @@ public static class Policies
 
     /// <summary>Admin with the returns.manage permission (returns, refunds and stuck payments).</summary>
     public const string ReturnsManage = "ReturnsManage";
+
+    /// <summary>Admin with the reviews.manage permission (review and Q&amp;A moderation).</summary>
+    public const string ReviewsManage = "ReviewsManage";
+
+    /// <summary>Admin with the content.manage permission (banners, home sections, pages, notification templates).</summary>
+    public const string ContentManage = "ContentManage";
+
+    /// <summary>Admin with the settings.manage permission (platform settings; SuperAdmin by default).</summary>
+    public const string SettingsManage = "SettingsManage";
+
+    /// <summary>Admin with the support.manage permission (support tickets).</summary>
+    public const string SupportManage = "SupportManage";
 }
 
 /// <summary>Admin permission codes. Must match the rows seeded into [identity].[Permissions].</summary>
@@ -48,6 +60,10 @@ public static class Permissions
     public const string OrdersManage = "orders.manage";
     public const string PromotionsManage = "promotions.manage";
     public const string ReturnsManage = "returns.manage";
+    public const string ReviewsManage = "reviews.manage";
+    public const string ContentManage = "content.manage";
+    public const string SettingsManage = "settings.manage";
+    public const string SupportManage = "support.manage";
 }
 
 /// <summary>Custom claim types issued in the access token.</summary>

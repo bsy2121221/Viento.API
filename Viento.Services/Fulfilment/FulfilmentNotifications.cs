@@ -6,13 +6,14 @@ using Viento.Models.Outbox;
 using Viento.Services.Commerce;
 using Viento.Services.Infrastructure.Messaging;
 using Viento.Services.Infrastructure.Outbox;
+using Viento.Services.Notifications;
 
 namespace Viento.Services.Fulfilment;
 
 /// <summary>
-/// Outbox payload for "Notifications.Direct": an SMS (and email when there is an address) whose text is written when
-/// the event happens, inside the same unit of work as the change. Used for shipping, cancellation, return and refund
-/// updates. The full template set (DLT ids, preferences, in-app bell) arrives in Phase 6.
+/// Phase 5 outbox payload for "Notifications.Direct" (text written when the event happened). Phase 6 sends templated
+/// notifications instead (<see cref="NotificationRequest"/>); this type and its handler stay only so messages queued
+/// before the upgrade are still delivered.
 /// </summary>
 public sealed record DirectNotice(string? MobileE164, string? Email, string Sms, string? Subject, string? EmailText);
 
@@ -22,19 +23,32 @@ internal static class Notices
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public static Task EnqueueNoticeAsync(this IOutboxRepository outbox, DirectNotice notice, CancellationToken cancellationToken) =>
-        string.IsNullOrWhiteSpace(notice.MobileE164) && string.IsNullOrWhiteSpace(notice.Email)
-            ? Task.CompletedTask
-            : outbox.EnqueueAsync(Direct, JsonSerializer.Serialize(notice, Json), cancellationToken);
+    /// <summary>Queues a templated notification (inside the caller's unit of work).</summary>
+    public static Task EnqueueNoticeAsync(this IOutboxRepository outbox, NotificationRequest notice, CancellationToken cancellationToken) =>
+        outbox.EnqueueNotificationAsync(notice, cancellationToken);
 
     public static DirectNotice? Read(OutboxMessage message) => JsonSerializer.Deserialize<DirectNotice>(message.Payload, Json);
 
     public static string Rupees(decimal value) => PricingEngine.Rupees(value);
 
-    public static DirectNotice Buyer(string mobile, string? email, string subject, string text) =>
-        new(mobile, email, "VIENTO: " + text, subject, text);
+    /// <summary>A templated notification. Without <paramref name="userId"/> the user is found by mobile (for the in-app bell).</summary>
+    public static NotificationRequest Make(string templateCode, long? userId, string? mobile, string? email, string? name, string? link,
+        params (string Key, string? Value)[] data) =>
+        new(templateCode, new NotificationRecipient(userId, mobile, email, FirstName(name)),
+            data.ToDictionary(d => d.Key, d => d.Value, StringComparer.OrdinalIgnoreCase), link);
+
+    public static string Plural(int count, string noun) => $"{count} {noun}{(count == 1 ? "" : "s")}";
+
+    public static string OrderLink(string orderNumber) => $"/orders/{orderNumber}";
+    public static string ReturnLink(string returnNumber) => $"/returns/{returnNumber}";
+    public static string SellerOrderLink(string subOrderNumber) => $"/seller/orders/{subOrderNumber}";
+    public static string SellerReturnLink(string returnNumber) => $"/seller/returns/{returnNumber}";
+
+    private static string? FirstName(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? null : name.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
 }
 
+/// <summary>Delivers Phase 5 "Notifications.Direct" messages still in the outbox after the Phase 6 upgrade.</summary>
 internal sealed class DirectNoticeHandler(ISmsSender sms, IEmailSender email, ILogger<DirectNoticeHandler> logger) : IOutboxMessageHandler
 {
     public string MessageType => Notices.Direct;
@@ -51,6 +65,6 @@ internal sealed class DirectNoticeHandler(ISmsSender sms, IEmailSender email, IL
             var html = string.Join("", text.Split('\n').Select(p => $"<p>{WebUtility.HtmlEncode(p)}</p>")) + "<p>Team VIENTO</p>";
             await email.SendAsync(new EmailMessage(n.Email, n.Subject, html, text + "\n\nTeam VIENTO"), cancellationToken);
         }
-        logger.LogDebug("Notice sent: {Subject}", n.Subject);
+        logger.LogDebug("Legacy notice sent: {Subject}", n.Subject);
     }
 }

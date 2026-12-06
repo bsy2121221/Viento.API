@@ -1,3 +1,4 @@
+using Viento.Services.Notifications;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Viento.DataAccess.IRepositories;
@@ -34,8 +35,8 @@ internal static class SellerEvents
         JsonSerializer.Deserialize<SellerStatusChangedEvent>(message.Payload, Json);
 }
 
-/// <summary>SMS (and email when the seller has one) for every seller status change. Runs from the outbox dispatcher.</summary>
-internal sealed class SellerStatusChangedHandler(ISmsSender sms, IEmailSender email, ILogger<SellerStatusChangedHandler> logger)
+/// <summary>Seller account status changes, sent through the seller.account.* templates. Runs from the outbox dispatcher.</summary>
+internal sealed class SellerStatusChangedHandler(INotificationDispatcher dispatcher, ILogger<SellerStatusChangedHandler> logger)
     : IOutboxMessageHandler
 {
     public string MessageType => SellerEvents.StatusChanged;
@@ -43,41 +44,31 @@ internal sealed class SellerStatusChangedHandler(ISmsSender sms, IEmailSender em
     public async Task HandleAsync(OutboxMessage message, CancellationToken cancellationToken)
     {
         var e = SellerEvents.Read(message) ?? throw new InvalidOperationException("Empty seller status payload.");
-        var store = string.IsNullOrWhiteSpace(e.StoreName) ? "your store" : e.StoreName;
-        var (subject, text) = Compose(e, store);
-        if (text is null)
+        var code = e.ToStatus switch
+        {
+            SellerStatus.Submitted => TemplateCodes.SellerApplicationSubmitted,
+            SellerStatus.UnderReview => TemplateCodes.SellerApplicationUnderReview,
+            SellerStatus.ActionRequired => TemplateCodes.SellerApplicationActionRequired,
+            SellerStatus.Approved when e.FromStatus == SellerStatus.Suspended => TemplateCodes.SellerReinstated,
+            SellerStatus.Approved => TemplateCodes.SellerApproved,
+            SellerStatus.Rejected => TemplateCodes.SellerRejected,
+            SellerStatus.Suspended => TemplateCodes.SellerSuspended,
+            _ => null,
+        };
+        if (code is null)
         {
             logger.LogDebug("No notification for seller {SellerCode} moving to {Status}.", e.SellerCode, e.ToStatus);
             return;
         }
 
-        await sms.SendAsync(new SmsMessage(e.OwnerMobileE164, $"VIENTO: {text}"), cancellationToken);
-
-        if (!string.IsNullOrWhiteSpace(e.OwnerEmail))
-        {
-            var hello = string.IsNullOrWhiteSpace(e.OwnerFirstName) ? "Hello" : $"Hello {e.OwnerFirstName}";
-            var html = $"<p>{System.Net.WebUtility.HtmlEncode(hello)},</p><p>{System.Net.WebUtility.HtmlEncode(text)}</p>" +
-                       $"<p>Seller ID: {e.SellerCode}</p><p>Team VIENTO</p>";
-            await email.SendAsync(new EmailMessage(e.OwnerEmail, subject, html, $"{hello},\n\n{text}\n\nSeller ID: {e.SellerCode}"), cancellationToken);
-        }
+        var link = e.ToStatus == SellerStatus.Approved ? "/seller/dashboard" : "/seller/onboarding";
+        await dispatcher.DispatchAsync(new NotificationRequest(code,
+            new NotificationRecipient(null, e.OwnerMobileE164, e.OwnerEmail, e.OwnerFirstName),
+            new Dictionary<string, string?>
+            {
+                ["storeName"] = string.IsNullOrWhiteSpace(e.StoreName) ? "your store" : e.StoreName,
+                ["sellerCode"] = e.SellerCode,
+                ["reason"] = e.Reason?.Trim().TrimEnd('.'),
+            }, link), message.MessageId.ToString("N"), cancellationToken);
     }
-
-    private static (string Subject, string? Text) Compose(SellerStatusChangedEvent e, string store) => e.ToStatus switch
-    {
-        SellerStatus.Submitted => ("We received your seller application",
-            $"We received the seller application for {store}. Our team usually reviews it within 2 working days."),
-        SellerStatus.UnderReview => ("Your seller application is under review",
-            $"Your seller application for {store} is now being reviewed."),
-        SellerStatus.ActionRequired => ("Action needed on your seller application",
-            $"Your seller application for {store} needs changes: {e.Reason} Please sign in to update it."),
-        SellerStatus.Approved when e.FromStatus == SellerStatus.Suspended => ("Your seller account is active again",
-            $"{store} has been reinstated. You can sell on VIENTO again."),
-        SellerStatus.Approved => ("Your seller account is approved",
-            $"Congratulations! {store} is approved. You can now start listing products on VIENTO."),
-        SellerStatus.Rejected => ("Update on your seller application",
-            $"We could not approve the seller application for {store}. Reason: {e.Reason}"),
-        SellerStatus.Suspended => ("Your seller account is suspended",
-            $"{store} has been suspended. Reason: {e.Reason} Contact seller support for help."),
-        _ => (string.Empty, null),
-    };
 }

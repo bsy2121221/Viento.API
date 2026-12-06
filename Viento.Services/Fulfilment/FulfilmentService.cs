@@ -12,6 +12,7 @@ using Viento.Models.Fulfilment;
 using Viento.Models.Ordering;
 using Viento.Models.Sellers;
 using Viento.Services.Commerce;
+using Viento.Services.Notifications;
 using Viento.Services.Infrastructure.Storage;
 
 namespace Viento.Services.Fulfilment;
@@ -396,11 +397,17 @@ internal sealed class FulfilmentService(
                     _ => "by VIENTO",
                 };
                 var money = summary.RefundableAmount > 0
-                    ? $" A refund of {Notices.Rupees(summary.RefundableAmount)} has been started to your original payment method."
+                    ? $"A refund of {Notices.Rupees(summary.RefundableAmount)} has been started to your original payment method."
                     : string.Empty;
                 var count = result.Lines.Count;
-                await outbox.EnqueueNoticeAsync(Notices.Buyer(first.BuyerMobile, first.BuyerEmail, $"Order {summary.OrderNumber} cancelled",
-                    $"{count} item{(count == 1 ? "" : "s")} in your order {summary.OrderNumber} {(count == 1 ? "has" : "have")} been cancelled {who}.{money}"),
+                await outbox.EnqueueNoticeAsync(Notices.Make(TemplateCodes.OrderCancelled, first.UserId, first.BuyerMobile, first.BuyerEmail,
+                    first.BuyerName, Notices.OrderLink(summary.OrderNumber),
+                    ("orderNumber", summary.OrderNumber),
+                    ("itemsText", Notices.Plural(count, "item")),
+                    ("verb", count == 1 ? "has" : "have"),
+                    ("cancelledBy", who),
+                    ("refundAmount", summary.RefundableAmount > 0 ? Notices.Rupees(summary.RefundableAmount) : null),
+                    ("refundText", money)),
                     cancellationToken);
             }
             if (by != CancelledBy.Seller)
@@ -410,9 +417,11 @@ internal sealed class FulfilmentService(
                     var contact = so is null ? null : contacts.FirstOrDefault(c => c.SellerId == so.SellerId);
                     if (so is null || contact is null) continue;
                     var items = string.Join(", ", group.Select(l => l.ProductName));
-                    await outbox.EnqueueNoticeAsync(new DirectNotice(contact.OwnerMobileE164, contact.Email,
-                        $"VIENTO Seller: {so.SubOrderNumber} - cancelled ({items}). Do not ship these items.", $"Order {so.SubOrderNumber} cancelled",
-                        $"These items of order {so.SubOrderNumber} were cancelled and must not be shipped: {items}."), cancellationToken);
+                    await outbox.EnqueueNoticeAsync(Notices.Make(TemplateCodes.SellerOrderCancelled, null, contact.OwnerMobileE164, contact.Email,
+                        contact.OwnerFirstName, Notices.SellerOrderLink(so.SubOrderNumber),
+                        ("subOrderNumber", so.SubOrderNumber),
+                        ("items", items),
+                        ("storeName", contact.StoreName)), cancellationToken);
                 }
 
             await unitOfWork.CommitAsync(cancellationToken);
@@ -547,30 +556,34 @@ internal sealed class FulfilmentService(
         var data = await fulfilment.GetSellerOrderAsync(null, s.SellerOrderId, null, cancellationToken);
         if (data is null) return;
         var so = data.SellerOrder;
-        var track = s.TrackingUrl is null ? string.Empty : $" Track: {s.TrackingUrl}";
+        var track = s.TrackingUrl is null ? string.Empty : $"Track: {s.TrackingUrl}";
+        NotificationRequest Notice(string code, params (string Key, string? Value)[] values) =>
+            Notices.Make(code, so.UserId, so.BuyerMobile, so.BuyerEmail, so.BuyerName, Notices.OrderLink(so.OrderNumber),
+                [("orderNumber", so.OrderNumber), ("subOrderNumber", so.SubOrderNumber), ("courier", s.CourierName), ("awb", s.Awb),
+                 ("trackingUrl", s.TrackingUrl), ("trackText", track), .. values]);
 
         switch (status)
         {
             case ShipmentStatus.InTransit:
                 await MoveAsync(so, "4", OrderStatus.Shipped, $"Shipped with {s.CourierName} (AWB {s.Awb})", byUserId, tolerant: true,
-                    notice: Notices.Buyer(so.BuyerMobile, so.BuyerEmail, $"Order {so.SubOrderNumber} shipped",
-                        $"Your order {so.SubOrderNumber} has been shipped with {s.CourierName}, AWB {s.Awb}.{track}"),
+                    notice: Notice(TemplateCodes.OrderShipped),
                     cancellationToken: cancellationToken);
                 break;
 
             case ShipmentStatus.OutForDelivery:
                 await MoveAsync(so, "4,5", OrderStatus.OutForDelivery, "Out for delivery", byUserId, tolerant: true,
-                    notice: Notices.Buyer(so.BuyerMobile, so.BuyerEmail, $"Order {so.SubOrderNumber} out for delivery",
-                        $"Your order {so.SubOrderNumber} is out for delivery today." +
-                        (s.IsCod ? $" Please keep {Notices.Rupees(s.CodAmount)} ready (cash on delivery)." : "")),
+                    notice: Notice(TemplateCodes.OrderOutForDelivery,
+                        ("codAmount", s.IsCod ? Notices.Rupees(s.CodAmount) : null),
+                        ("codText", s.IsCod ? $"Please keep {Notices.Rupees(s.CodAmount)} ready (cash on delivery)." : string.Empty)),
                     cancellationToken: cancellationToken);
                 break;
 
             case ShipmentStatus.Delivered:
                 await MoveAsync(so, "4,5,6", OrderStatus.Delivered, "Delivered", byUserId, tolerant: true,
-                    notice: Notices.Buyer(so.BuyerMobile, so.BuyerEmail, $"Order {so.SubOrderNumber} delivered",
-                        $"Your order {so.SubOrderNumber} has been delivered. Thank you for shopping with VIENTO." +
-                        (data.Items.Any(i => i.ReturnPolicyDays > 0) ? " You can request a return from My Orders if something is not right." : "")),
+                    notice: Notice(TemplateCodes.OrderDelivered,
+                        ("returnText", data.Items.Any(i => i.ReturnPolicyDays > 0)
+                            ? "You can request a return from My Orders if something is not right."
+                            : string.Empty)),
                     extra: async () =>
                     {
                         if (s.IsCod) await refundRepository.RecordCodCollectionAsync(so.Id, so.OrderId, s.CodAmount, DateTime.UtcNow, cancellationToken);
@@ -579,9 +592,7 @@ internal sealed class FulfilmentService(
                 break;
 
             case ShipmentStatus.DeliveryFailed:
-                await outbox.EnqueueNoticeAsync(Notices.Buyer(so.BuyerMobile, so.BuyerEmail, $"Delivery attempt for {so.SubOrderNumber}",
-                    $"The courier could not deliver your order {so.SubOrderNumber} today. They will try again; please keep your phone reachable."),
-                    cancellationToken);
+                await outbox.EnqueueNoticeAsync(Notice(TemplateCodes.OrderDeliveryAttemptFailed), cancellationToken);
                 break;
 
             case ShipmentStatus.RtoInitiated:
@@ -605,9 +616,11 @@ internal sealed class FulfilmentService(
         long? refundId = null;
 
         var moved = await MoveAsync(so, "4,5,6", OrderStatus.Rto, "Not delivered: returned to the seller", byUserId, tolerant: true,
-            notice: Notices.Buyer(so.BuyerMobile, so.BuyerEmail, $"Order {so.SubOrderNumber} could not be delivered",
-                $"We could not deliver your order {so.SubOrderNumber}, so it is going back to the seller." +
-                (amount > 0 ? $" A refund of {Notices.Rupees(amount)} has been started to your original payment method." : "")),
+            notice: Notices.Make(TemplateCodes.OrderRto, so.UserId, so.BuyerMobile, so.BuyerEmail, so.BuyerName, Notices.OrderLink(so.OrderNumber),
+                ("orderNumber", so.OrderNumber),
+                ("subOrderNumber", so.SubOrderNumber),
+                ("refundAmount", amount > 0 ? Notices.Rupees(amount) : null),
+                ("refundText", amount > 0 ? $"A refund of {Notices.Rupees(amount)} has been started to your original payment method." : string.Empty)),
             extra: async () =>
             {
                 if (amount > 0)
@@ -665,14 +678,16 @@ internal sealed class FulfilmentService(
                     null, byUserId, cancellationToken);
                 if (change.Changed && r is not null)
                 {
-                    var text = to switch
+                    var code = to switch
                     {
-                        ReturnStatus.PickedUp => $"The items of your return {r.Return.ReturnNumber} have been picked up. We will update you once the seller receives them.",
-                        ReturnStatus.Completed => $"Your replacement for return {r.Return.ReturnNumber} has been delivered.",
-                        _ => $"The pickup for your return {r.Return.ReturnNumber} has been scheduled.",
+                        ReturnStatus.PickedUp => TemplateCodes.ReturnPickedUp,
+                        ReturnStatus.Completed => TemplateCodes.ExchangeCompleted,
+                        _ => TemplateCodes.ReturnUpdate,
                     };
-                    await outbox.EnqueueNoticeAsync(Notices.Buyer(r.Return.BuyerMobile, r.Return.BuyerEmail, $"Return {r.Return.ReturnNumber} update", text),
-                        cancellationToken);
+                    await outbox.EnqueueNoticeAsync(Notices.Make(code, r.Return.UserId, r.Return.BuyerMobile, r.Return.BuyerEmail, r.Return.BuyerName,
+                        Notices.ReturnLink(r.Return.ReturnNumber),
+                        ("returnNumber", r.Return.ReturnNumber),
+                        ("update", "The pickup has been scheduled.")), cancellationToken);
                 }
                 await unitOfWork.CommitAsync(cancellationToken);
             }
@@ -721,7 +736,7 @@ internal sealed class FulfilmentService(
 
     /// <summary>Moves the seller order in a unit of work, with optional extra writes and a notice (only when it changed).</summary>
     private async Task<bool> MoveAsync(SellerOrderDetailRecord so, string allowedFrom, OrderStatus to, string note, long? byUserId, bool tolerant,
-        DirectNotice? notice = null, Func<Task>? extra = null, PackRequest? parcel = null, CancellationToken cancellationToken = default)
+        NotificationRequest? notice = null, Func<Task>? extra = null, PackRequest? parcel = null, CancellationToken cancellationToken = default)
     {
         await unitOfWork.BeginAsync(cancellationToken);
         try
