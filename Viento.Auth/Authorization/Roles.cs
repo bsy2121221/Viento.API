@@ -49,6 +49,15 @@ public static class Policies
 
     /// <summary>Admin with the support.manage permission (support tickets).</summary>
     public const string SupportManage = "SupportManage";
+
+    /// <summary>Admin with the finance.view permission (commission rules, seller ledger, settlements, COD remittances).</summary>
+    public const string FinanceView = "FinanceView";
+
+    /// <summary>Admin with the finance.payout permission (change commission rules, adjustments, generate and pay settlements; SuperAdmin by default).</summary>
+    public const string FinancePayout = "FinancePayout";
+
+    /// <summary>Admin with the reports.view permission (dashboards and reports).</summary>
+    public const string ReportsView = "ReportsView";
 }
 
 /// <summary>Admin permission codes. Must match the rows seeded into [identity].[Permissions].</summary>
@@ -64,6 +73,9 @@ public static class Permissions
     public const string ContentManage = "content.manage";
     public const string SettingsManage = "settings.manage";
     public const string SupportManage = "support.manage";
+    public const string FinanceView = "finance.view";
+    public const string FinancePayout = "finance.payout";
+    public const string ReportsView = "reports.view";
 }
 
 /// <summary>Custom claim types issued in the access token.</summary>

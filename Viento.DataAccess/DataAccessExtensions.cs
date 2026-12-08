@@ -24,6 +24,8 @@ using Viento.DataAccess.IRepositories.Reviews;
 using Viento.DataAccess.Repositories.Reviews;
 using Viento.DataAccess.IRepositories.Content;
 using Viento.DataAccess.Repositories.Content;
+using Viento.DataAccess.IRepositories.Finance;
+using Viento.DataAccess.Repositories.Finance;
 
 namespace Viento.DataAccess;
 
@@ -89,6 +91,13 @@ public static class DataAccessExtensions
 
         // Support
         services.AddScoped<ITicketRepository, TicketRepository>();
+
+        // Finance, reporting and audit
+        services.AddScoped<IFinanceRepository, FinanceRepository>();
+        services.AddScoped<IFinanceOrderSource, FinanceOrderSource>();
+        services.AddScoped<ICodCollectionRepository, CodCollectionRepository>();
+        services.AddScoped<IReportingRepository, ReportingRepository>();
+        services.AddScoped<IAuditRepository, AuditRepository>();
 
         return services;
     }

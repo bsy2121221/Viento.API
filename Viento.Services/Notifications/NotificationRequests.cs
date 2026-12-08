@@ -101,4 +101,8 @@ public static class TemplateCodes
     public const string TicketCreated = "ticket.created";
     public const string TicketReplied = "ticket.replied";
     public const string TicketResolved = "ticket.resolved";
+
+    // Finance (seller payouts)
+    public const string SellerPayoutGenerated = "seller.payout.generated";
+    public const string SellerPayoutPaid = "seller.payout.paid";
 }

@@ -19,6 +19,7 @@ using Viento.Services.Notifications;
 using Viento.Services.Support;
 using Viento.Services.Reviews;
 using Viento.Services.Content;
+using Viento.Services.Finance;
 
 namespace Viento.Services;
 
@@ -62,6 +63,13 @@ public static class ServicesExtensions
         services.Configure<SupportOptions>(configuration.GetSection(SupportOptions.SectionName));
         services.AddScoped<ITicketService, TicketService>();
         services.AddHostedService<SupportMaintenanceWorker>();
+
+        // Finance (commission, seller ledger, TCS, settlements), dashboards, reports and the audit log
+        services.Configure<FinanceOptions>(configuration.GetSection(FinanceOptions.SectionName));
+        services.AddScoped<IFinanceService, FinanceService>();
+        services.AddScoped<IReportService, ReportService>();
+        services.AddScoped<IAuditService, AuditService>();
+        services.AddHostedService<FinanceMaintenanceWorker>();
 
         // Business services (add each module's services here).
         services.AddScoped<ISystemService, SystemService>();

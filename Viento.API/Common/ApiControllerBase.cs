@@ -23,6 +23,10 @@ public abstract class ApiControllerBase : ControllerBase
     protected IActionResult CreatedFromResult<T>(Result<T> result, string actionName, Func<T, object> routeValues) =>
         result.IsSuccess ? CreatedAtAction(actionName, routeValues(result.Value), result.Value) : Problem(result.Error);
 
+    /// <summary>A file download (report, statement), or ProblemDetails.</summary>
+    protected IActionResult FromFile(Result<Viento.Models.Sellers.FileDownload> file) =>
+        file.IsSuccess ? File(file.Value.Content, file.Value.ContentType, file.Value.FileName) : Problem(file.Error);
+
     protected ObjectResult Problem(Error error)
     {
         var problem = ErrorHttpMapper.ToProblemDetails(error, HttpContext);

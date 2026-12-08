@@ -66,6 +66,7 @@ try
     app.UseAuthentication();
     app.UseRateLimiter();
     app.UseAuthorization();
+    app.UseMiddleware<AdminAuditMiddleware>(); // after authentication so the admin's user id is known
 
     app.MapHealthChecks("/health", ApiServiceExtensions.HealthResponse()).DisableRateLimiting();
     app.MapControllers();
