@@ -40,6 +40,9 @@ public sealed class OtpChallengeResponse
     /// <summary>e.g. "+91 98XXXXXX10".</summary>
     public string MaskedMobile { get; init; } = string.Empty;
 
+    /// <summary>"sms" or "whatsapp": where the code was sent, so the UI can say so.</summary>
+    public string Channel { get; init; } = "sms";
+
     /// <summary>The OTP itself. Development only (Otp:ExposeOtpInResponse); always null in production.</summary>
     public string? DevOtp { get; init; }
 }

@@ -32,6 +32,18 @@ public static class ServicesExtensions
         // Infrastructure adapters. Dev implementations for now; swap for real providers once decisions are made.
         services.AddSingleton<ISmsSender, ConsoleSmsSender>();
         services.AddSingleton<IEmailSender, ConsoleEmailSender>();
+
+        // WhatsApp OTP (admin setting otp.whatsappEnabled) while the SMS DLT template is pending.
+        services.Configure<WhatsAppOptions>(configuration.GetSection(WhatsAppOptions.SectionName));
+        var whatsApp = configuration.GetSection(WhatsAppOptions.SectionName).Get<WhatsAppOptions>() ?? new WhatsAppOptions();
+        if (whatsApp.IsMeta)
+            services.AddHttpClient<IWhatsAppOtpSender, MetaWhatsAppOtpSender>(c =>
+            {
+                c.BaseAddress = new Uri(whatsApp.Meta.BaseUrl.TrimEnd('/') + "/");
+                c.Timeout = TimeSpan.FromSeconds(15);
+            });
+        else
+            services.AddSingleton<IWhatsAppOtpSender, ConsoleWhatsAppOtpSender>();
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
         services.AddSingleton<IFileStorage, LocalFileStorage>();
 
