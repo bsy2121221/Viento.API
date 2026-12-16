@@ -24,6 +24,8 @@ public enum LoginMethod : byte
     Otp = 1,
     Password = 2,
     Refresh = 3,
+    Google = 5,
+    Facebook = 6,
 }
 
 /// <summary>Row from identity.usp_User_GetAuth (first result set). Internal: never returned to clients.</summary>
@@ -31,9 +33,11 @@ public sealed class UserAuthRecord
 {
     public long Id { get; init; }
     public long? PersonId { get; init; }
-    public string MobileE164 { get; init; } = string.Empty;
+    /// <summary>Null for accounts created by Google, Facebook or email sign-up.</summary>
+    public string? MobileE164 { get; init; }
     public DateTime? MobileVerifiedAt { get; init; }
     public string? Email { get; init; }
+    public DateTime? EmailVerifiedAt { get; init; }
     public string? PasswordHash { get; init; }
     public UserStatus Status { get; init; }
     public Guid SecurityStamp { get; init; }

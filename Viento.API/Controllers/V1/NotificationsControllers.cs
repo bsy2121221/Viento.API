@@ -36,13 +36,13 @@ public sealed class MeNotificationsController(ICurrentUser currentUser, INotific
     public async Task<IActionResult> MarkAllRead(CancellationToken cancellationToken) =>
         Ok(await notifications.MarkReadAsync(currentUser.RequiredUserId, null, cancellationToken));
 
-    /// <summary>SMS and email switches per category. In-app is always on; essential messages (order placed, refunds, account status) are always sent.</summary>
+    /// <summary>SMS, email and WhatsApp switches per category. In-app is always on; essential messages (order placed, refunds, account status) are always sent.</summary>
     [HttpGet("preferences")]
     [ProducesResponseType<IReadOnlyList<PreferenceResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetPreferences(CancellationToken cancellationToken) =>
         Ok(await notifications.GetPreferencesAsync(currentUser.RequiredUserId, cancellationToken));
 
-    /// <summary>Example: { "items": [ { "category": "offers", "sms": false, "email": true } ] }</summary>
+    /// <summary>Example: { "items": [ { "category": "offers", "sms": false, "email": true, "whatsApp": false } ] }. Omitting whatsApp keeps the saved value.</summary>
     [HttpPut("preferences")]
     [ProducesResponseType<IReadOnlyList<PreferenceResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> SavePreferences([FromBody] SavePreferencesRequest request, CancellationToken cancellationToken) =>
@@ -54,13 +54,13 @@ public sealed class MeNotificationsController(ICurrentUser currentUser, INotific
 [Authorize(Policy = Policies.ContentManage)]
 public sealed class AdminNotificationsController(ICurrentUser currentUser, INotificationAdminService admin) : ApiControllerBase
 {
-    /// <summary>Filters: channel (sms, email, inApp), audience (buyer, seller, admin), category, search.</summary>
+    /// <summary>Filters: channel (sms, email, inApp, whatsApp), audience (buyer, seller, admin), category, search.</summary>
     [HttpGet("templates")]
     [ProducesResponseType<IReadOnlyList<TemplateResponse>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ListTemplates([FromQuery] TemplateListQuery query, CancellationToken cancellationToken) =>
         Ok(await admin.ListTemplatesAsync(query, cancellationToken));
 
-    /// <summary>Changes the text, DLT template id or on/off switch. Send rowVersion from the list. SMS text must match the DLT-approved template.</summary>
+    /// <summary>Changes the text, DLT template id or on/off switch. Send rowVersion from the list. SMS text must match the DLT-approved template; WhatsApp text is a preview only (the Meta template and its variables are set in appsettings WhatsApp:Meta:NotificationTemplates).</summary>
     [HttpPut("templates/{id:int}")]
     [ProducesResponseType<TemplateResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateTemplate(int id, [FromBody] UpdateTemplateRequest request, CancellationToken cancellationToken) =>
@@ -71,7 +71,7 @@ public sealed class AdminNotificationsController(ICurrentUser currentUser, INoti
     [ProducesResponseType<PreviewTemplateResponse>(StatusCodes.Status200OK)]
     public IActionResult Preview([FromBody] PreviewTemplateRequest request) => Ok(admin.Preview(request));
 
-    /// <summary>SMS (channel=sms) or email (channel=email) delivery log. Recipients are masked.</summary>
+    /// <summary>SMS (channel=sms), email (channel=email) or WhatsApp (channel=whatsApp) delivery log. Recipients are masked.</summary>
     [HttpGet("logs")]
     [ProducesResponseType<PagedResult<DeliveryLogRecord>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Logs([FromQuery] DeliveryLogQuery query, CancellationToken cancellationToken) =>

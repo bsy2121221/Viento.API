@@ -8,6 +8,9 @@ public enum NotificationChannel : byte
     Sms = 1,
     Email = 2,
     InApp = 3,
+
+    /// <summary>Meta template message; the DB body is a preview, the template name and variables come from WhatsApp:Meta:NotificationTemplates.</summary>
+    WhatsApp = 4,
 }
 
 /// <summary>notifications.NotificationTemplates.Audience.</summary>
@@ -18,7 +21,7 @@ public enum NotificationAudience : byte
     Admin = 3,
 }
 
-/// <summary>notifications.SmsLogs / EmailLogs.Status.</summary>
+/// <summary>notifications.SmsLogs / EmailLogs / WhatsAppLogs.Status.</summary>
 public enum DeliveryStatus : byte
 {
     Sending = 0,
@@ -93,6 +96,7 @@ public sealed class PreferenceRecord
     public string Category { get; init; } = string.Empty;
     public bool SmsEnabled { get; init; }
     public bool EmailEnabled { get; init; }
+    public bool WhatsAppEnabled { get; init; } = true;
 }
 
 public sealed class DeliveryLogBeginResult
@@ -111,6 +115,9 @@ public sealed class DeliveryLogRecord
     public string? Subject { get; init; }
     public string? Body { get; init; }
     public string? DltTemplateId { get; init; }
+
+    /// <summary>WhatsApp only: the approved Meta template that was used.</summary>
+    public string? MetaTemplateName { get; init; }
     public DeliveryStatus Status { get; init; }
     public string? Error { get; init; }
     public DateTime CreatedAt { get; init; }
@@ -127,7 +134,8 @@ public sealed record DeliveryLogWrite(
     string? Body,
     string? DltTemplateId,
     string? DedupKey,
-    DeliveryStatus Status);
+    DeliveryStatus Status,
+    string? MetaTemplateName = null);
 
 // ---------------------------------------------------------------- API shapes
 
@@ -169,6 +177,7 @@ public sealed class PreferenceResponse
     public string Description { get; init; } = string.Empty;
     public bool Sms { get; init; }
     public bool Email { get; init; }
+    public bool WhatsApp { get; init; }
 
     /// <summary>In-app (the bell) is always on.</summary>
     public bool InApp { get; init; } = true;
@@ -180,6 +189,9 @@ public sealed class SavePreferenceItem
     public string Category { get; init; } = string.Empty;
     public bool Sms { get; init; }
     public bool Email { get; init; }
+
+    /// <summary>Null (not sent by an older client) keeps the saved WhatsApp switch.</summary>
+    public bool? WhatsApp { get; init; }
 }
 
 public sealed class SavePreferencesRequest
@@ -201,6 +213,10 @@ public sealed class TemplateResponse
     public string Body { get; init; } = string.Empty;
     public string? DltTemplateId { get; init; }
     public bool IsActive { get; init; }
+
+    /// <summary>WhatsApp only, from appsettings WhatsApp:Meta:NotificationTemplates (the source of truth): the Meta template that is sent.
+    /// Null = not configured, so this message is not sent on WhatsApp.</summary>
+    public WhatsAppTemplateInfo? WhatsApp { get; init; }
 
     /// <summary>The {{placeholders}} used in the subject and body.</summary>
     public IReadOnlyList<string> Placeholders { get; init; } = [];
@@ -257,3 +273,6 @@ public sealed class DeliveryLogQuery : Common.PagedRequest
     public DateTime? From { get; set; }
     public DateTime? To { get; set; }
 }
+
+/// <summary>The configured Meta template behind a WhatsApp notification template (read-only, from appsettings).</summary>
+public sealed record WhatsAppTemplateInfo(string Name, string Language, IReadOnlyList<string> BodyParameters, string? ButtonUrlParameter);

@@ -87,12 +87,14 @@ public interface INotificationDispatcher
     Task DispatchAsync(NotificationRequest request, string dedupKey, CancellationToken cancellationToken = default);
 }
 
-internal sealed class NotificationDispatcher(
+internal sealed partial class NotificationDispatcher(
     INotificationTemplateCache templates,
     INotificationRepository repository,
     IUserRepository users,
     ISmsSender sms,
     IEmailSender email,
+    IWhatsAppNotificationSender whatsApp,
+    IOptionsMonitor<WhatsAppOptions> whatsAppOptions,
     IOptions<NotificationOptions> options,
     ILogger<NotificationDispatcher> logger) : INotificationDispatcher
 {
@@ -122,7 +124,7 @@ internal sealed class NotificationDispatcher(
         // Every channel is attempted; the first failure is re-thrown at the end so the outbox retries (channels that
         // already went out are skipped next time thanks to the dedup keys).
         Exception? failure = null;
-        foreach (var t in set)
+        foreach (var t in set.Where(t => request.Channels is null || request.Channels.Contains(t.Channel)))
         {
             try
             {
@@ -136,6 +138,11 @@ internal sealed class NotificationDispatcher(
 
                     case NotificationChannel.Sms when !string.IsNullOrWhiteSpace(to.MobileE164):
                         await SendSmsAsync(t, to, data, t.IsTransactional || preference?.SmsEnabled != false, $"{dedupKey}:sms", cancellationToken);
+                        break;
+
+                    case NotificationChannel.WhatsApp when to.MobileE164 is { Length: > 0 } waMobile && waMobile.StartsWith('+'):
+                        await SendWhatsAppAsync(t, to, data, request.Link, t.IsTransactional || preference?.WhatsAppEnabled != false,
+                            $"{dedupKey}:whatsapp", cancellationToken);
                         break;
 
                     case NotificationChannel.Email when !string.IsNullOrWhiteSpace(to.Email):
@@ -173,6 +180,75 @@ internal sealed class NotificationDispatcher(
         }
         await repository.CompleteDeliveryAsync(NotificationChannel.Sms, begin.LogId, DeliveryStatus.Sent, null, CancellationToken.None);
     }
+
+    /// <summary>
+    /// WhatsApp goes out only as an approved Meta template: the name, language and ordered body variables come from
+    /// WhatsApp:Meta:NotificationTemplates[code] (read on every send, so a config change needs no redeploy). The DB body is
+    /// only rendered for the log. No mapping (or no Meta credentials) = not sent, and not an error.
+    /// </summary>
+    private async Task SendWhatsAppAsync(TemplateRecord t, NotificationRecipient to, IReadOnlyDictionary<string, string?> data, string? relativeLink,
+        bool allowed, string dedupKey, CancellationToken cancellationToken)
+    {
+        var options = whatsAppOptions.CurrentValue.Meta;
+        var mapping = options.FindNotificationTemplate(t.Code);
+        if (mapping is null)
+        {
+            logger.LogDebug("WhatsApp template for {Code} is not configured (WhatsApp:Meta:NotificationTemplates); skipped.", t.Code);
+            return;
+        }
+        if (!whatsApp.IsConfigured)
+        {
+            logger.LogDebug("WhatsApp is not configured (Meta PhoneNumberId / AccessToken); {Code} skipped.", t.Code);
+            return;
+        }
+
+        var values = new Dictionary<string, string?>(data, StringComparer.OrdinalIgnoreCase);
+        if (!values.ContainsKey("linkPath")) values["linkPath"] = relativeLink?.TrimStart('/') ?? string.Empty;
+
+        var parameters = mapping.BodyParameters.Select(p => WhatsAppParameter(p, values)).ToList();
+        var button = string.IsNullOrWhiteSpace(mapping.ButtonUrlParameter) ? null : WhatsAppParameter(mapping.ButtonUrlParameter, values);
+        var templateName = mapping.Name.Trim();
+        var language = string.IsNullOrWhiteSpace(mapping.Language) ? options.TemplateLanguage : mapping.Language.Trim();
+
+        var logBody = TemplateText.Render(t.Body, values);
+        if (parameters.Count > 0) logBody += "\n[" + string.Join(" | ", parameters.Select((p, i) => $"{i + 1}={p}")) + "]";
+        if (button is not null) logBody += $"\n[button={button}]";
+
+        var begin = await repository.BeginDeliveryAsync(new DeliveryLogWrite(NotificationChannel.WhatsApp, to.UserId, t.Code,
+            MaskMobile(to.MobileE164!), null, logBody.Length > 1000 ? logBody[..1000] : logBody, null, dedupKey,
+            allowed ? DeliveryStatus.Sending : DeliveryStatus.Skipped, templateName), cancellationToken);
+        if (!begin.Proceed) return;
+
+        try
+        {
+            await whatsApp.SendTemplateAsync(new WhatsAppTemplateMessage(to.MobileE164!, templateName, language, parameters, button), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await repository.CompleteDeliveryAsync(NotificationChannel.WhatsApp, begin.LogId, DeliveryStatus.Failed, ex.Message, CancellationToken.None);
+            throw;
+        }
+        await repository.CompleteDeliveryAsync(NotificationChannel.WhatsApp, begin.LogId, DeliveryStatus.Sent, null, CancellationToken.None);
+    }
+
+    /// <summary>Max length of one template variable (Meta's limit for the whole body is 1024).</summary>
+    internal const int WhatsAppParameterMaxLength = 1024;
+
+    /// <summary>
+    /// One configured body variable: a data key ("orderNumber") or a text with {{placeholders}}. Missing keys render empty.
+    /// Meta rejects variables that are empty or contain new lines, tabs or more than 4 spaces in a row, so those are cleaned
+    /// and an empty value is sent as "-".
+    /// </summary>
+    internal static string WhatsAppParameter(string spec, IReadOnlyDictionary<string, string?> data)
+    {
+        var template = spec.Contains("{{", StringComparison.Ordinal) ? spec : "{{" + spec.Trim() + "}}";
+        var value = WhitespaceRun().Replace(TemplateText.Render(template, data), " ").Trim();
+        if (value.Length == 0) return "-";
+        return value.Length <= WhatsAppParameterMaxLength ? value : value[..(WhatsAppParameterMaxLength - 1)] + "…";
+    }
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex WhitespaceRun();
 
     private async Task SendEmailAsync(TemplateRecord t, NotificationRecipient to, IReadOnlyDictionary<string, string?> data, string? link,
         bool allowed, string dedupKey, CancellationToken cancellationToken)

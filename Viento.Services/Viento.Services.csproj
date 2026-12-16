@@ -16,4 +16,9 @@
     <ProjectReference Include="..\Viento.Auth\Viento.Auth.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Google.Apis.Auth" Version="1.68.0" />
+    <PackageReference Include="MailKit" Version="4.17.0" />
+  </ItemGroup>
+
 </Project>

@@ -38,6 +38,45 @@ public sealed class MetaWhatsAppOptions
 
     /// <summary>Authentication templates with a "Copy code" button need the code passed to the button too. Set false if the template has no button.</summary>
     public bool CopyCodeButton { get; set; } = true;
+
+    /// <summary>
+    /// Marketplace notifications on WhatsApp, keyed by notification template code (e.g. "order.placed"). Each entry names an
+    /// approved Meta UTILITY template and the order of its body variables. A code that is missing here (or has no name) is
+    /// not sent on WhatsApp. This is the source of truth for the Meta template; the DB WhatsApp row is only the preview text.
+    /// </summary>
+    public Dictionary<string, WhatsAppNotificationTemplate> NotificationTemplates { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The mapping for a notification code, or null when that code is not configured for WhatsApp.</summary>
+    public WhatsAppNotificationTemplate? FindNotificationTemplate(string code)
+    {
+        // The configuration binder may not keep the case-insensitive comparer, so fall back to a scan.
+        var entry = NotificationTemplates.TryGetValue(code, out var t)
+            ? t
+            : NotificationTemplates.FirstOrDefault(kv => string.Equals(kv.Key, code, StringComparison.OrdinalIgnoreCase)).Value;
+        return entry is null || string.IsNullOrWhiteSpace(entry.Name) ? null : entry;
+    }
+}
+
+/// <summary>One WhatsApp:Meta:NotificationTemplates entry.</summary>
+public sealed class WhatsAppNotificationTemplate
+{
+    /// <summary>Approved Meta template name, e.g. "viento_order_placed".</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Template language exactly as approved ("en", "en_US"). Empty = Meta:TemplateLanguage.</summary>
+    public string? Language { get; set; }
+
+    /// <summary>
+    /// Values for the template's body variables {{1}}, {{2}}, ... in order. Each item is a key of the notification data
+    /// (same names as the SMS placeholders: "name", "orderNumber", "itemsText", ...) or a text with {{placeholders}}.
+    /// </summary>
+    public List<string> BodyParameters { get; set; } = [];
+
+    /// <summary>
+    /// Optional: value for a dynamic URL button (index 0), as a data key or text with {{placeholders}}. "linkPath" is the
+    /// event's page without the leading slash (e.g. "orders/VN2612010001"), for a button URL like https://vientobazar.com/{{1}}.
+    /// </summary>
+    public string? ButtonUrlParameter { get; set; }
 }
 
 /// <summary>Sends an OTP on WhatsApp using an approved authentication template.</summary>
@@ -94,6 +133,17 @@ internal sealed class MetaWhatsAppOtpSender(HttpClient http, IOptions<WhatsAppOp
                 ["parameters"] = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = otp } },
             });
 
+        await MetaWhatsAppApi.SendTemplateAsync(http, _options, mobileE164, _options.OtpTemplateName, _options.TemplateLanguage, components,
+            logger, "OTP", cancellationToken);
+    }
+}
+
+/// <summary>The one Cloud API call both WhatsApp senders make: POST {version}/{phone-number-id}/messages with a template.</summary>
+internal static class MetaWhatsAppApi
+{
+    public static async Task SendTemplateAsync(HttpClient http, MetaWhatsAppOptions options, string mobileE164, string templateName,
+        string language, JsonArray components, ILogger logger, string what, CancellationToken cancellationToken)
+    {
         var body = new JsonObject
         {
             ["messaging_product"] = "whatsapp",
@@ -102,26 +152,29 @@ internal sealed class MetaWhatsAppOtpSender(HttpClient http, IOptions<WhatsAppOp
             ["type"] = "template",
             ["template"] = new JsonObject
             {
-                ["name"] = _options.OtpTemplateName,
-                ["language"] = new JsonObject { ["code"] = _options.TemplateLanguage },
+                ["name"] = templateName,
+                ["language"] = new JsonObject { ["code"] = language },
                 ["components"] = components,
             },
         };
 
         using var request = new HttpRequestMessage(HttpMethod.Post,
-            $"{_options.ApiVersion.Trim('/')}/{Uri.EscapeDataString(_options.PhoneNumberId)}/messages")
+            $"{options.ApiVersion.Trim('/')}/{Uri.EscapeDataString(options.PhoneNumberId)}/messages")
         {
             Content = JsonContent.Create(body),
         };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.AccessToken);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.AccessToken);
 
         using var response = await http.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             // Meta's error body has no secrets or the OTP; log it so template/token problems are easy to see.
             var error = await response.Content.ReadAsStringAsync(cancellationToken);
-            logger.LogError("WhatsApp OTP send failed ({Status}): {Error}", (int)response.StatusCode, error);
-            throw new HttpRequestException($"WhatsApp send failed with HTTP {(int)response.StatusCode}.");
+            logger.LogError("WhatsApp {What} send failed ({Status}): {Error}", what, (int)response.StatusCode, error);
+            throw new HttpRequestException($"WhatsApp send failed with HTTP {(int)response.StatusCode}: {Shorten(error)}");
         }
     }
+
+    // Meta's error JSON ({"error":{"message":...,"code":131008,...}}) goes into the delivery log so the admin can see why.
+    private static string Shorten(string error) => error.Length <= 300 ? error : error[..300];
 }

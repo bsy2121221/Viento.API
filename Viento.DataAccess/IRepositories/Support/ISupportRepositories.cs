@@ -26,3 +26,13 @@ public interface ITicketRepository
     Task<TicketAttachmentRecord?> GetAttachmentAsync(string ticketNumber, long attachmentId, long? userId, TicketRequesterType? requesterType,
         bool includeInternal, CancellationToken cancellationToken = default);
 }
+
+/// <summary>support.ContactMessages: the storefront Contact us form.</summary>
+public interface IContactMessageRepository
+{
+    Task<long> CreateAsync(ContactMessageWrite values, CancellationToken cancellationToken = default);
+
+    Task<ContactMessageListResponse> ListAsync(ContactMessageListQuery query, CancellationToken cancellationToken = default);
+
+    Task SetStatusAsync(long id, ContactMessageStatus status, long by, CancellationToken cancellationToken = default);
+}

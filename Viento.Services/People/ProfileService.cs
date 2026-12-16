@@ -81,10 +81,10 @@ internal sealed class ProfileService(
         }
     }
 
-    private static ProfileResponse Map(long userId, string mobileE164, DateTime createdAt, PersonRecord? person) => new()
+    private static ProfileResponse Map(long userId, string? mobileE164, DateTime createdAt, PersonRecord? person) => new()
     {
         UserId = userId,
-        Mobile = PhoneNumber.TryParse(mobileE164, out var m) ? m.National : mobileE164,
+        Mobile = PhoneNumber.TryParse(mobileE164, out var m) ? m.National : mobileE164 ?? string.Empty,
         FirstName = person?.FirstName,
         LastName = person?.LastName,
         Gender = person?.Gender,

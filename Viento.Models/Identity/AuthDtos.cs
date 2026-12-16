@@ -83,6 +83,12 @@ public sealed class SessionUser
     /// <summary>False until the user has saved at least a first name. The frontend asks for it after the first OTP login.</summary>
     public bool IsProfileComplete { get; init; }
 
+    /// <summary>True when the account has a password (Account > Password shows "Change" instead of "Set").</summary>
+    public bool HasPassword { get; init; }
+
+    /// <summary>True when the account has a verified mobile number. Google / Facebook / email accounts start without one.</summary>
+    public bool HasMobile { get; init; }
+
     /// <summary>True only on the sign-in that created the account.</summary>
     public bool IsNewUser { get; init; }
 

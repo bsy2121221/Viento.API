@@ -34,5 +34,6 @@ public interface INotificationRepository
 
     Task<IReadOnlyList<PreferenceRecord>> ListPreferencesAsync(long userId, CancellationToken cancellationToken = default);
 
-    Task SavePreferenceAsync(long userId, string category, bool sms, bool email, CancellationToken cancellationToken = default);
+    /// <param name="whatsApp">Null keeps the saved WhatsApp switch (on for a new row).</param>
+    Task SavePreferenceAsync(long userId, string category, bool sms, bool email, bool? whatsApp, CancellationToken cancellationToken = default);
 }

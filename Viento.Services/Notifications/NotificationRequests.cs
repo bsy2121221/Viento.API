@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Viento.DataAccess.IRepositories;
+using Viento.Models.Notifications;
 using Viento.Models.Outbox;
 
 namespace Viento.Services.Notifications;
@@ -12,12 +13,14 @@ public sealed record NotificationRecipient(long? UserId, string? MobileE164, str
 /// (one row per channel in notifications.NotificationTemplates) decides which channels are used and the text.
 /// <see cref="Data"/> fills the {{placeholders}}; {{name}} (recipient name, or "there") and {{link}} (absolute URL of
 /// <see cref="Link"/>) are always available. <see cref="Link"/> is a site-relative path such as "/orders/VN2612010001".
+/// <see cref="Channels"/> limits the channels used (null = every channel of the template set).
 /// </summary>
 public sealed record NotificationRequest(
     string TemplateCode,
     NotificationRecipient To,
     IReadOnlyDictionary<string, string?> Data,
-    string? Link = null);
+    string? Link = null,
+    IReadOnlyList<NotificationChannel>? Channels = null);
 
 public static class NotificationOutbox
 {
@@ -102,7 +105,32 @@ public static class TemplateCodes
     public const string TicketReplied = "ticket.replied";
     public const string TicketResolved = "ticket.resolved";
 
+    // Admin alerts (AdminAlertOutbox): email to the admin inbox + every admin's bell
+    public const string AdminTicketNew = "admin.ticket.new";
+    public const string AdminContactNew = "admin.contact.new";
+
     // Finance (seller payouts)
     public const string SellerPayoutGenerated = "seller.payout.generated";
     public const string SellerPayoutPaid = "seller.payout.paid";
+}
+
+/// <summary>
+/// "Notifications.AdminAlert": something the VIENTO team must act on (new ticket, contact message). The handler
+/// emails the admin inbox (setting support.adminInboxEmail) and puts the alert in every active admin's bell.
+/// </summary>
+public sealed record AdminAlert(string TemplateCode, IReadOnlyDictionary<string, string?> Data, string? Link);
+
+public static class AdminAlertOutbox
+{
+    public const string MessageType = "Notifications.AdminAlert";
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Queue inside the same unit of work as the business change.</summary>
+    public static Task EnqueueAdminAlertAsync(this IOutboxRepository outbox, string templateCode, string? link,
+        CancellationToken cancellationToken, params (string Key, string? Value)[] data) =>
+        outbox.EnqueueAsync(MessageType, JsonSerializer.Serialize(
+            new AdminAlert(templateCode, data.ToDictionary(d => d.Key, d => d.Value, StringComparer.OrdinalIgnoreCase), link), Json), cancellationToken);
+
+    public static AdminAlert? Read(OutboxMessage message) => JsonSerializer.Deserialize<AdminAlert>(message.Payload, Json);
 }

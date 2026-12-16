@@ -44,7 +44,7 @@ internal sealed class AuthService(
     ITokenService tokens,
     IPasswordHasher passwords,
     IClock clock,
-    ILogger<AuthService> logger) : IAuthService
+    ILogger<AuthService> logger) : IAuthService, ISessionStarter
 {
     private static readonly OtpPurpose[] PublicPurposes = [OtpPurpose.CustomerLogin, OtpPurpose.SellerSignup, OtpPurpose.SellerLogin];
 
@@ -214,7 +214,7 @@ internal sealed class AuthService(
 
     // ---------------------------------------------------------------------------------------------
 
-    private async Task<Result<AuthSession>> StartSessionAsync(long userId, bool isNew, LoginMethod method, string? identifier,
+    public async Task<Result<AuthSession>> StartSessionAsync(long userId, bool isNew, LoginMethod method, string? identifier,
         ClientContext client, CancellationToken cancellationToken, bool requireAdmin = false)
     {
         var auth = await users.GetAuthByIdAsync(userId, cancellationToken);
@@ -248,14 +248,16 @@ internal sealed class AuthService(
             User = new SessionUser
             {
                 Id = auth.User.Id,
-                Mobile = mobile?.National ?? auth.User.MobileE164,
+                Mobile = mobile?.National ?? auth.User.MobileE164 ?? string.Empty,
                 FirstName = person?.FirstName,
                 LastName = person?.LastName,
-                DisplayName = person?.FullName ?? (mobile is null ? auth.User.MobileE164 : OtpService.Mask(mobile)),
+                DisplayName = person?.FullName ?? (mobile is not null ? OtpService.Mask(mobile) : auth.User.Email ?? auth.User.MobileE164 ?? "VIENTO customer"),
                 Email = person?.Email ?? auth.User.Email,
                 Roles = auth.Roles,
                 Permissions = auth.Permissions,
                 IsProfileComplete = !string.IsNullOrWhiteSpace(person?.FirstName),
+                HasPassword = !string.IsNullOrEmpty(auth.User.PasswordHash),
+                HasMobile = mobile is not null,
                 IsNewUser = isNew,
                 SellerCode = seller?.SellerCode,
                 SellerStatus = seller?.Status,
@@ -263,7 +265,7 @@ internal sealed class AuthService(
         };
     }
 
-    private Error? CheckCanSignIn(UserAuthRecord user) => user.Status switch
+    public Error? CheckCanSignIn(UserAuthRecord user) => user.Status switch
     {
         UserStatus.Blocked => Error.Forbidden("Identity.AccountBlocked", "Your account has been blocked. Please contact support."),
         UserStatus.Deleted => Error.Forbidden("Identity.AccountDeleted", "This account has been deleted."),
@@ -277,4 +279,15 @@ internal sealed class AuthService(
         return Error.TooManyRequests("Identity.AccountLocked",
             $"Too many failed attempts. Try again in {minutes} minute{(minutes == 1 ? "" : "s")}.");
     }
+}
+
+/// <summary>Issues a session for a user whose identity is already proven (OTP, password, Google, Facebook, email link).</summary>
+public interface ISessionStarter
+{
+    /// <summary>Checks the account can sign in, stores a refresh token, writes the login audit and builds the response.</summary>
+    Task<Result<AuthSession>> StartSessionAsync(long userId, bool isNew, LoginMethod method, string? identifier,
+        ClientContext client, CancellationToken cancellationToken, bool requireAdmin = false);
+
+    /// <summary>Null when the user may sign in, otherwise the reason (blocked, deleted, locked).</summary>
+    Error? CheckCanSignIn(UserAuthRecord user);
 }

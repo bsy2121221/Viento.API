@@ -51,6 +51,9 @@ public static class DataAccessExtensions
         services.AddScoped<IOtpRepository, OtpRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+        services.AddScoped<IUserAccountRepository, UserAccountRepository>();
+        services.AddScoped<IUserTokenRepository, UserTokenRepository>();
+        services.AddScoped<IExternalLoginRepository, ExternalLoginRepository>();
 
         // People
         services.AddScoped<IPersonRepository, PersonRepository>();
@@ -91,6 +94,7 @@ public static class DataAccessExtensions
 
         // Support
         services.AddScoped<ITicketRepository, TicketRepository>();
+        services.AddScoped<IContactMessageRepository, ContactMessageRepository>();
 
         // Finance, reporting and audit
         services.AddScoped<IFinanceRepository, FinanceRepository>();

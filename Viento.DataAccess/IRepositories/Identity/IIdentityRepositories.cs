@@ -49,3 +49,38 @@ public interface IRefreshTokenRepository
 
     Task RevokeAsync(string tokenHash, bool allForUser, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Email sign-up, password changes and admin lookups (identity.Users).</summary>
+public interface IUserAccountRepository
+{
+    /// <summary>identity.usp_User_CreateByEmail. Throws BusinessException (409 Identity.EmailTaken) when the email is in use.</summary>
+    Task<RegisterByMobileResult> CreateByEmailAsync(string email, string passwordHash, long personId, string roleName,
+        CancellationToken cancellationToken = default);
+
+    Task SetPasswordAsync(long userId, string passwordHash, bool verifyEmail, bool revokeSessions, CancellationToken cancellationToken = default);
+
+    /// <summary>Active Admin / SuperAdmin user ids (for admin alerts in the bell).</summary>
+    Task<IReadOnlyList<long>> ListAdminIdsAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>One-time email links (identity.UserTokens): password reset and email verification.</summary>
+public interface IUserTokenRepository
+{
+    /// <summary>False when the hourly limit for this user was reached (nothing stored).</summary>
+    Task<bool> CreateAsync(long userId, UserTokenPurpose purpose, string tokenHash, string email, int ttlMinutes, int maxPerHour,
+        string? ipHash, CancellationToken cancellationToken = default);
+
+    /// <summary>The user id when the token is valid (it is used up at once), otherwise null.</summary>
+    Task<long?> ConsumeAsync(string tokenHash, UserTokenPurpose purpose, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Google / Facebook logins (identity.UserLogins).</summary>
+public interface IExternalLoginRepository
+{
+    Task<long?> FindUserAsync(ExternalProvider provider, string providerKey, CancellationToken cancellationToken = default);
+
+    Task LinkAsync(long userId, ExternalProvider provider, string providerKey, string email, CancellationToken cancellationToken = default);
+
+    Task<long> CreateUserAsync(string? email, long personId, string roleName, ExternalProvider provider, string providerKey,
+        CancellationToken cancellationToken = default);
+}

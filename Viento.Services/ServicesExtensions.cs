@@ -29,21 +29,35 @@ public static class ServicesExtensions
     {
         services.AddSingleton<IClock, SystemClock>();
 
-        // Infrastructure adapters. Dev implementations for now; swap for real providers once decisions are made.
+        // Infrastructure adapters. SMS: console until the DLT template is approved.
+        // Email: Console in development, Smtp in production (Hostinger: smtp.hostinger.com, admin@vientobazar.com).
         services.AddSingleton<ISmsSender, ConsoleSmsSender>();
-        services.AddSingleton<IEmailSender, ConsoleEmailSender>();
+        services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
+        var emailSettings = configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
+        if (emailSettings.IsSmtp)
+            services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        else
+            services.AddSingleton<IEmailSender, ConsoleEmailSender>();
 
-        // WhatsApp OTP (admin setting otp.whatsappEnabled) while the SMS DLT template is pending.
+        // WhatsApp: OTP (admin setting otp.whatsappEnabled, authentication template) and marketplace notifications
+        // (Channel 4 templates + WhatsApp:Meta:NotificationTemplates). Same provider, Meta credentials and HTTP settings.
         services.Configure<WhatsAppOptions>(configuration.GetSection(WhatsAppOptions.SectionName));
         var whatsApp = configuration.GetSection(WhatsAppOptions.SectionName).Get<WhatsAppOptions>() ?? new WhatsAppOptions();
         if (whatsApp.IsMeta)
-            services.AddHttpClient<IWhatsAppOtpSender, MetaWhatsAppOtpSender>(c =>
+        {
+            void ConfigureMeta(HttpClient c)
             {
                 c.BaseAddress = new Uri(whatsApp.Meta.BaseUrl.TrimEnd('/') + "/");
                 c.Timeout = TimeSpan.FromSeconds(15);
-            });
+            }
+            services.AddHttpClient<IWhatsAppOtpSender, MetaWhatsAppOtpSender>(ConfigureMeta);
+            services.AddHttpClient<IWhatsAppNotificationSender, MetaWhatsAppNotificationSender>(ConfigureMeta);
+        }
         else
+        {
             services.AddSingleton<IWhatsAppOtpSender, ConsoleWhatsAppOtpSender>();
+            services.AddSingleton<IWhatsAppNotificationSender, ConsoleWhatsAppNotificationSender>();
+        }
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
         services.AddSingleton<IFileStorage, LocalFileStorage>();
 
@@ -74,6 +88,8 @@ public static class ServicesExtensions
         // Support tickets (buyer/seller <-> admin)
         services.Configure<SupportOptions>(configuration.GetSection(SupportOptions.SectionName));
         services.AddScoped<ITicketService, TicketService>();
+        services.AddScoped<IContactService, ContactService>();
+        services.AddScoped<IOutboxMessageHandler, AdminAlertHandler>();
         services.AddHostedService<SupportMaintenanceWorker>();
 
         // Finance (commission, seller ledger, TCS, settlements), dashboards, reports and the audit log
@@ -91,7 +107,20 @@ public static class ServicesExtensions
         services.Configure<OtpOptions>(configuration.GetSection(OtpOptions.SectionName));
         services.Configure<SuperAdminBootstrapOptions>(configuration.GetSection(SuperAdminBootstrapOptions.SectionName));
         services.AddScoped<IOtpService, OtpService>();
-        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<AuthService>();
+        services.AddScoped<IAuthService>(sp => sp.GetRequiredService<AuthService>());
+        services.AddScoped<ISessionStarter>(sp => sp.GetRequiredService<AuthService>());
+
+        // Password, email sign-up / verification, forgot password, Google and Facebook (admin settings group "login")
+        services.Configure<AccountOptions>(configuration.GetSection(AccountOptions.SectionName));
+        services.AddScoped<IAccountService, AccountService>();
+        services.AddSingleton<IGoogleTokenValidator, GoogleTokenValidator>();
+        var accountSettings = configuration.GetSection(AccountOptions.SectionName).Get<AccountOptions>() ?? new AccountOptions();
+        services.AddHttpClient<IFacebookTokenValidator, FacebookTokenValidator>(c =>
+        {
+            c.BaseAddress = new Uri(accountSettings.Facebook.GraphBaseUrl.TrimEnd('/') + "/");
+            c.Timeout = TimeSpan.FromSeconds(15);
+        });
         services.AddScoped<IAdminAccountService, AdminAccountService>();
         services.AddHostedService<SuperAdminBootstrapper>();
 

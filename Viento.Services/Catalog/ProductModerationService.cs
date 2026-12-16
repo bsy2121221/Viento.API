@@ -97,7 +97,7 @@ internal sealed class ProductModerationService(
                 cancellationToken);
             if (owner is not null)
                 await outbox.EnqueueProductStatusChangedAsync(new ProductStatusChangedEvent(change.Id, change.ProductCode, change.Name,
-                    change.FromStatus, change.ToStatus, reason, owner.User.MobileE164), cancellationToken);
+                    change.FromStatus, change.ToStatus, reason, owner.User.MobileE164 ?? string.Empty), cancellationToken);
             await unitOfWork.CommitAsync(cancellationToken);
             logger.LogInformation("Admin {AdminId} moved product {ProductCode} from {From} to {To}.", adminId, change.ProductCode, change.FromStatus,
                 change.ToStatus);

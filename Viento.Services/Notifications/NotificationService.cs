@@ -1,6 +1,8 @@
 using Viento.DataAccess.IRepositories.Notifications;
 using Viento.Models.Common;
 using Viento.Models.Notifications;
+using Microsoft.Extensions.Options;
+using Viento.Services.Infrastructure.Messaging;
 using Viento.Services.People;
 
 namespace Viento.Services.Notifications;
@@ -68,6 +70,7 @@ internal sealed class NotificationService(INotificationRepository repository) : 
                 Description = c.Description,
                 Sms = p?.SmsEnabled ?? true,
                 Email = p?.EmailEnabled ?? true,
+                WhatsApp = p?.WhatsAppEnabled ?? true,
             };
         }).ToList();
     }
@@ -80,13 +83,13 @@ internal sealed class NotificationService(INotificationRepository repository) : 
             return Error.Validation("Notifications.InvalidCategory", $"Unknown notification category '{invalid.Category}'.");
 
         foreach (var item in request.Items.DistinctBy(i => i.Category))
-            await repository.SavePreferenceAsync(userId, item.Category, item.Sms, item.Email, cancellationToken);
+            await repository.SavePreferenceAsync(userId, item.Category, item.Sms, item.Email, item.WhatsApp, cancellationToken);
 
         return Result.Success(await GetPreferencesAsync(userId, cancellationToken));
     }
 }
 
-/// <summary>Admin: notification templates (text, DLT ids, on/off) and the SMS / email delivery log.</summary>
+/// <summary>Admin: notification templates (text, DLT ids, on/off) and the SMS / email / WhatsApp delivery log.</summary>
 public interface INotificationAdminService
 {
     Task<IReadOnlyList<TemplateResponse>> ListTemplatesAsync(TemplateListQuery query, CancellationToken cancellationToken = default);
@@ -95,7 +98,8 @@ public interface INotificationAdminService
     Task<PagedResult<DeliveryLogRecord>> ListDeliveriesAsync(DeliveryLogQuery query, CancellationToken cancellationToken = default);
 }
 
-internal sealed class NotificationAdminService(INotificationRepository repository, INotificationTemplateCache cache) : INotificationAdminService
+internal sealed class NotificationAdminService(INotificationRepository repository, INotificationTemplateCache cache,
+    IOptionsMonitor<WhatsAppOptions> whatsApp) : INotificationAdminService
 {
     public async Task<IReadOnlyList<TemplateResponse>> ListTemplatesAsync(TemplateListQuery query, CancellationToken cancellationToken = default) =>
         (await repository.ListTemplatesAsync(query, cancellationToken)).Select(Map).ToList();
@@ -127,7 +131,7 @@ internal sealed class NotificationAdminService(INotificationRepository repositor
     public Task<PagedResult<DeliveryLogRecord>> ListDeliveriesAsync(DeliveryLogQuery query, CancellationToken cancellationToken = default) =>
         repository.ListDeliveriesAsync(query, cancellationToken);
 
-    private static TemplateResponse Map(TemplateRecord t) => new()
+    private TemplateResponse Map(TemplateRecord t) => new()
     {
         Id = t.Id,
         Code = t.Code,
@@ -140,8 +144,19 @@ internal sealed class NotificationAdminService(INotificationRepository repositor
         Body = t.Body,
         DltTemplateId = t.DltTemplateId,
         IsActive = t.IsActive,
+        WhatsApp = t.Channel == NotificationChannel.WhatsApp ? WhatsAppInfo(t.Code) : null,
         Placeholders = TemplateText.Placeholders(t.Subject, t.Body),
         UpdatedAt = t.UpdatedAt,
         RowVersion = RowVersion.Encode(t.RowVer),
     };
+
+    private WhatsAppTemplateInfo? WhatsAppInfo(string code)
+    {
+        var meta = whatsApp.CurrentValue.Meta;
+        var t = meta.FindNotificationTemplate(code);
+        return t is null
+            ? null
+            : new WhatsAppTemplateInfo(t.Name.Trim(), string.IsNullOrWhiteSpace(t.Language) ? meta.TemplateLanguage : t.Language.Trim(),
+                t.BodyParameters, string.IsNullOrWhiteSpace(t.ButtonUrlParameter) ? null : t.ButtonUrlParameter);
+    }
 }

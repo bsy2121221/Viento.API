@@ -127,3 +127,40 @@ internal sealed class TicketRepository(IStoredProcedureExecutor sp) : ITicketRep
             t.Columns.Add("SortOrder", typeof(int));
         }, files.Select((f, i) => new object?[] { f.FileKey, f.FileName, f.ContentType, f.SizeBytes, i + 1 }));
 }
+
+internal sealed class ContactMessageRepository(IStoredProcedureExecutor sp) : IContactMessageRepository
+{
+    public async Task<long> CreateAsync(ContactMessageWrite v, CancellationToken cancellationToken = default) =>
+        await sp.ExecuteScalarAsync<long>("[support].[usp_ContactMessage_Create]", new
+        {
+            v.Name,
+            v.Email,
+            v.Phone,
+            v.Subject,
+            v.Message,
+            v.UserId,
+            v.IpHash,
+        }, cancellationToken);
+
+    public Task<ContactMessageListResponse> ListAsync(ContactMessageListQuery q, CancellationToken cancellationToken = default) =>
+        sp.QueryMultipleAsync("[support].[usp_ContactMessage_List]", new
+        {
+            Status = (byte?)q.Status,
+            q.Search,
+            q.PageNumber,
+            q.PageSize,
+        }, async grid =>
+        {
+            var items = (await grid.ReadAsync<ContactMessageRecord>()).AsList();
+            var total = await grid.ReadSingleAsync<int>();
+            var newCount = await grid.ReadSingleAsync<int>();
+            return new ContactMessageListResponse
+            {
+                Page = new PagedResult<ContactMessageRecord>(items, total, q.PageNumber, q.PageSize),
+                NewCount = newCount,
+            };
+        }, cancellationToken);
+
+    public Task SetStatusAsync(long id, ContactMessageStatus status, long by, CancellationToken cancellationToken = default) =>
+        sp.ExecuteAsync("[support].[usp_ContactMessage_SetStatus]", new { Id = id, Status = (byte)status, By = by }, cancellationToken);
+}

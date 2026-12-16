@@ -74,6 +74,84 @@ public sealed class AuthController(IAuthService auth, IOptions<JwtOptions> jwtOp
     public async Task<IActionResult> AdminVerifyOtp([FromBody] AdminVerifyOtpRequest request, CancellationToken cancellationToken) =>
         SignIn(await auth.AdminVerifyOtpAsync(request, Client, cancellationToken));
 
+    // --------------------------------------------------------------------------------------------- Password, email, Google, Facebook
+
+    /// <summary>Customer / seller sign-in with a password. identifier = login email or 10-digit mobile number.</summary>
+    /// <remarks>Needs the admin setting auth.passwordEnabled. Admin accounts get 403 Identity.UseAdminLogin. An email that is not
+    /// verified yet gets 403 Identity.EmailNotVerified and a new verification link.</remarks>
+    [HttpPost("password/login")]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> PasswordLogin([FromBody] PasswordLoginRequest request, [FromServices] IAccountService accounts,
+        CancellationToken cancellationToken) =>
+        SignIn(await accounts.PasswordLoginAsync(request, Client, cancellationToken));
+
+    /// <summary>Email sign-up (first name, last name, email, password). Emails a verification link; sign-in works after it is opened.</summary>
+    [HttpPost("register")]
+    [EnableRateLimiting(RateLimitPolicies.Otp)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Register([FromBody] RegisterEmailRequest request, [FromServices] IAccountService accounts,
+        CancellationToken cancellationToken) =>
+        FromResult(await accounts.RegisterAsync(request, Client, cancellationToken));
+
+    /// <summary>Opens the verification link (token from /verify-email?token=...) and signs the user in.</summary>
+    [HttpPost("email/verify")]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> VerifyEmail([FromBody] EmailTokenRequest request, [FromServices] IAccountService accounts,
+        CancellationToken cancellationToken) =>
+        SignIn(await accounts.VerifyEmailAsync(request, Client, cancellationToken));
+
+    /// <summary>Sends a new verification link. Same answer whether or not the email is registered.</summary>
+    [HttpPost("email/resend-verification")]
+    [EnableRateLimiting(RateLimitPolicies.Otp)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ResendVerification([FromBody] EmailOnlyRequest request, [FromServices] IAccountService accounts,
+        CancellationToken cancellationToken) =>
+        Ok(await accounts.ResendVerificationAsync(request, Client, cancellationToken));
+
+    /// <summary>Forgot password: emails a reset link to the account's login email. Same answer whether or not the email is registered.</summary>
+    [HttpPost("password/forgot")]
+    [EnableRateLimiting(RateLimitPolicies.Otp)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ForgotPassword([FromBody] EmailOnlyRequest request, [FromServices] IAccountService accounts,
+        CancellationToken cancellationToken) =>
+        Ok(await accounts.ForgotPasswordAsync(request, Client, cancellationToken));
+
+    /// <summary>Sets a new password with the token from the reset email. Signs the account out on every device.</summary>
+    [HttpPost("password/reset")]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request, [FromServices] IAccountService accounts,
+        CancellationToken cancellationToken) =>
+        FromResult(await accounts.ResetPasswordAsync(request, cancellationToken));
+
+    /// <summary>Signed-in user: set a password (OTP / Google / Facebook accounts) or change it (currentPassword required).</summary>
+    [HttpPost("password/change")]
+    [Authorize]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request, [FromServices] IAccountService accounts,
+        [FromServices] Viento.Auth.CurrentUser.ICurrentUser currentUser, CancellationToken cancellationToken) =>
+        FromResult(await accounts.ChangePasswordAsync(currentUser.RequiredUserId, request, cancellationToken));
+
+    /// <summary>Sign in with Google: send the ID token ("credential") from Google Identity Services. Needs auth.googleEnabled + auth.googleClientId.</summary>
+    [HttpPost("google")]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Google([FromBody] GoogleLoginRequest request, [FromServices] IAccountService accounts,
+        CancellationToken cancellationToken) =>
+        SignIn(await accounts.GoogleAsync(request, Client, cancellationToken));
+
+    /// <summary>Sign in with Facebook: send the user access token from FB.login. Needs auth.facebookEnabled, auth.facebookAppId and Auth:Facebook:AppSecret.</summary>
+    [HttpPost("facebook")]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Facebook([FromBody] FacebookLoginRequest request, [FromServices] IAccountService accounts,
+        CancellationToken cancellationToken) =>
+        SignIn(await accounts.FacebookAsync(request, Client, cancellationToken));
+
     // ---------------------------------------------------------------------------------------------
 
     private ClientContext Client => new(HttpContext.Connection.RemoteIpAddress?.ToString(), Request.Headers.UserAgent.ToString());

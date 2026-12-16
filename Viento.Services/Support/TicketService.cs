@@ -174,6 +174,13 @@ internal sealed class TicketService(
                     _options.MaxOpenTickets), cancellationToken);
                 await outbox.NotifyAsync(TemplateCodes.TicketCreated, Recipient(userId, contact), Link(requesterType, r.TicketNumber), cancellationToken,
                     ("ticketNumber", r.TicketNumber), ("subject", subject));
+                // The VIENTO team: email to the admin inbox and a bell notification for every admin.
+                await outbox.EnqueueAdminAlertAsync(TemplateCodes.AdminTicketNew, $"/admin/tickets/{r.TicketNumber}", cancellationToken,
+                    ("ticketNumber", r.TicketNumber), ("subject", subject), ("category", TicketCategories.Label(category)),
+                    ("requester", requesterType == TicketRequesterType.Seller ? sellerName ?? contact.Name : contact.Name),
+                    ("requesterType", requesterType == TicketRequesterType.Seller ? "Seller" : "Customer"),
+                    ("contact", string.Join(" / ", new[] { contact.Mobile, contact.Email }.Where(x => !string.IsNullOrWhiteSpace(x))) is { Length: > 0 } c ? c : "-"),
+                    ("message", Cap(message, 1500)));
                 return r;
             }, cancellationToken);
         }

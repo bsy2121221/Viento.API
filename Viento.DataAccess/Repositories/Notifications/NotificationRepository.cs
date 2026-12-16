@@ -84,6 +84,7 @@ internal sealed class NotificationRepository(IStoredProcedureExecutor sp) : INot
             v.DltTemplateId,
             v.DedupKey,
             Status = (byte)v.Status,
+            v.MetaTemplateName,
         }, cancellationToken))!;
 
     public Task CompleteDeliveryAsync(NotificationChannel channel, long logId, DeliveryStatus status, string? error,
@@ -115,7 +116,8 @@ internal sealed class NotificationRepository(IStoredProcedureExecutor sp) : INot
     public Task<IReadOnlyList<PreferenceRecord>> ListPreferencesAsync(long userId, CancellationToken cancellationToken = default) =>
         sp.QueryAsync<PreferenceRecord>("[notifications].[usp_Preference_List]", new { UserId = userId }, cancellationToken);
 
-    public Task SavePreferenceAsync(long userId, string category, bool sms, bool email, CancellationToken cancellationToken = default) =>
+    public Task SavePreferenceAsync(long userId, string category, bool sms, bool email, bool? whatsApp,
+        CancellationToken cancellationToken = default) =>
         sp.ExecuteAsync("[notifications].[usp_Preference_Save]",
-            new { UserId = userId, Category = category, SmsEnabled = sms, EmailEnabled = email }, cancellationToken);
+            new { UserId = userId, Category = category, SmsEnabled = sms, EmailEnabled = email, WhatsAppEnabled = whatsApp }, cancellationToken);
 }

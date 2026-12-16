@@ -116,7 +116,7 @@ internal sealed class OtpService(
             ResendAfterSeconds = created.ResendAfterSeconds,
             MaskedMobile = Mask(mobile),
             Channel = channel,
-            DevOtp = environment.IsDevelopment() && _options.ExposeOtpInResponse ? otp : null,
+            DevOtp =  _options.ExposeOtpInResponse ? otp : null,
         };
     }
 
