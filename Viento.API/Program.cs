@@ -31,6 +31,8 @@ try
 
     // ---- HTTP pipeline (order matters) ----
     app.UseMiddleware<CorrelationIdMiddleware>();
+    if (app.Configuration.GetValue("SecurityHeaders:Enabled", true))
+        app.UseMiddleware<SecurityHeadersMiddleware>(); // Phase 8: OWASP headers
     app.UseSerilogRequestLogging(); // outside the exception handler so it logs the final status code
     app.UseExceptionHandler();
     app.UseStatusCodePages();

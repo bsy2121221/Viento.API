@@ -39,6 +39,12 @@ public sealed class MetaWhatsAppOptions
     /// <summary>Authentication templates with a "Copy code" button need the code passed to the button too. Set false if the template has no button.</summary>
     public bool CopyCodeButton { get; set; } = true;
 
+    /// <summary>Shared secret for Meta webhook GET verification (hub.verify_token). Same value entered in Meta console.</summary>
+    public string WebhookVerifyToken { get; set; } = string.Empty;
+
+    /// <summary>Optional. Meta App Secret for validating X-Hub-Signature-256 on POST. If empty, skip signature check but log a warning.</summary>
+    public string AppSecret { get; set; } = string.Empty;
+
     /// <summary>
     /// Marketplace notifications on WhatsApp, keyed by notification template code (e.g. "order.placed"). Each entry names an
     /// approved Meta UTILITY template and the order of its body variables. A code that is missing here (or has no name) is

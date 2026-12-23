@@ -146,6 +146,8 @@ public static class ServicesExtensions
         services.AddScoped<ICategoryCache, CategoryCache>();
         services.AddScoped<ICatalogAdminService, CatalogAdminService>();
         services.AddScoped<IStorefrontService, StorefrontService>();
+        services.Configure<Viento.Services.Seo.SeoOptions>(configuration.GetSection(Viento.Services.Seo.SeoOptions.SectionName));
+        services.AddScoped<Viento.Services.Seo.ISitemapService, Viento.Services.Seo.SitemapService>(); // Phase 8
         services.AddScoped<ISellerProductService, SellerProductService>();
         services.AddScoped<IProductModerationService, ProductModerationService>();
         services.AddScoped<IInventoryService, InventoryService>();
