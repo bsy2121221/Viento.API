@@ -22,6 +22,12 @@ public sealed class CatalogOptions
 
     /// <summary>How long the category tree is cached (seconds). Admin changes clear the cache at once.</summary>
     public int CategoryCacheSeconds { get; set; } = 600;
+
+    /// <summary>Phase 8: how long public search/product/shop/brand reads are cached (seconds). 0 = off.</summary>
+    public int PublicCacheSeconds { get; set; } = 30;
+
+    /// <summary>Phase 8: most entries kept in that cache (oldest are dropped when full).</summary>
+    public int PublicCacheMaxEntries { get; set; } = 5000;
 }
 
 /// <summary>Category list cache shared by the storefront, the seller form and the admin screens.</summary>

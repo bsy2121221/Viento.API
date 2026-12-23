@@ -54,14 +54,26 @@ try
 
     app.UseHttpsRedirection();
 
+    // Phase 8 (performance): compress responses, except auth endpoints (they carry tokens; avoids BREACH-style leaks).
+    if (app.Configuration.GetValue("Performance:ResponseCompression", true))
+        app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/api/v1/auth", StringComparison.OrdinalIgnoreCase),
+            branch => branch.UseResponseCompression());
+
     // Public uploaded files (product images etc.) served from disk in development.
     var storage = builder.Configuration.GetSection(StorageOptions.SectionName).Get<StorageOptions>() ?? new StorageOptions();
     var publicRoot = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, storage.PublicRoot));
     Directory.CreateDirectory(publicRoot);
+    var publicFileCacheDays = app.Configuration.GetValue("Performance:PublicFileCacheDays", 30);
     app.UseStaticFiles(new StaticFileOptions
     {
         FileProvider = new PhysicalFileProvider(publicRoot),
         RequestPath = storage.PublicRequestPath,
+        // Phase 8: uploaded files get unique (GUID) names, so browsers may keep them for a long time.
+        OnPrepareResponse = ctx =>
+        {
+            if (publicFileCacheDays > 0)
+                ctx.Context.Response.Headers.CacheControl = $"public, max-age={publicFileCacheDays * 86400}";
+        },
     });
 
     app.UseCors(ApiServiceExtensions.FrontendCorsPolicy);
