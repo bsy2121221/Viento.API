@@ -195,6 +195,15 @@ public sealed class SellerOrderRecord
     public DateTime? DeliveredAt { get; init; }
     public DateTime? CancelledAt { get; init; }
     public DateTime CreatedAt { get; init; }
+
+    public decimal CodFeeAmount { get; init; }
+    public decimal? EstimatedForwardShippingCost { get; init; }
+    public decimal? ActualForwardShippingCost { get; init; }
+    public decimal? RtoShippingCost { get; init; }
+    public decimal ReverseShippingCost { get; init; }
+    public decimal CustomerReturnShippingDeduction { get; init; }
+    public decimal SellerReturnShippingDeduction { get; init; }
+    public string? ShippingCourierName { get; init; }
 }
 
 public sealed class OrderItemRecord
@@ -363,6 +372,14 @@ public sealed class CheckoutSessionResponse
 
     public decimal CodFee { get; init; }
 
+    /// <summary>COD fee of one seller parcel; CodFee = CodFeePerSeller x CodSellerCount (e.g. 35 x 2 sellers = 70).</summary>
+    public decimal CodFeePerSeller { get; init; }
+
+    public int CodSellerCount { get; init; }
+
+    /// <summary>Buyers pay no delivery charge (shown as "Free Delivery").</summary>
+    public bool IsFreeDelivery { get; init; }
+
     /// <summary>Amount payable on delivery (Total + CodFee).</summary>
     public decimal CodTotal { get; init; }
 
@@ -385,6 +402,9 @@ public sealed class CheckoutSellerResponse
     public decimal Discount { get; init; }
     public decimal Shipping { get; init; }
     public decimal ShippingWaived { get; init; }
+
+    /// <summary>COD fee of this seller's parcel (charged only for cash on delivery).</summary>
+    public decimal CodFee { get; init; }
     public decimal Total { get; init; }
 }
 
@@ -587,6 +607,13 @@ public sealed class SellerOrderResponse
     /// <summary>Seller and admin: cash the courier collects for this parcel (cash on delivery).</summary>
     public decimal? CodAmount { get; init; }
 
+
+    /// <summary>COD fee of this seller's parcel (each seller's shipment has its own fee; kept by VIENTO).</summary>
+    public decimal CodFee { get; init; }
+
+    /// <summary>Courier charges of this parcel (seller and admin only; charged to the seller ledger).</summary>
+    public SellerOrderShippingCostResponse? ShippingCosts { get; init; }
+
     public IReadOnlyList<ShipmentResponse> Shipments { get; init; } = [];
     public DocumentRefResponse? Invoice { get; init; }
     public IReadOnlyList<DocumentRefResponse> CreditNotes { get; init; } = [];
@@ -667,4 +694,22 @@ public sealed class ServiceabilityResponse
     public string? Message { get; init; }
     public int DeliveryDaysMin { get; init; }
     public int DeliveryDaysMax { get; init; }
+}
+
+/// <summary>
+/// What VIENTO pays the courier for one seller's parcel, all charged to that seller: forward (100%), RTO (100%, when
+/// not delivered) and the seller's share of return pickups. The buyer's share of return pickups is taken off their refund.
+/// </summary>
+public sealed class SellerOrderShippingCostResponse
+{
+    public decimal? EstimatedForward { get; init; }
+    public decimal? ActualForward { get; init; }
+    public decimal? Rto { get; init; }
+    public decimal ReverseTotal { get; init; }
+    public decimal BuyerReturnShare { get; init; }
+    public decimal SellerReturnShare { get; init; }
+    public string? CourierName { get; init; }
+
+    /// <summary>Forward (actual, else estimate) + RTO + seller return share.</summary>
+    public decimal ChargedToSeller { get; init; }
 }

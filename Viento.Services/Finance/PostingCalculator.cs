@@ -16,12 +16,17 @@ public sealed class CommissionResolver
     private readonly IReadOnlyList<CommissionRuleRecord> _rules;
     private readonly Dictionary<int, CategoryRecord> _categories;
     private readonly decimal _fallbackPercent;
+    private readonly decimal? _platformPercent;
 
-    public CommissionResolver(IReadOnlyList<CommissionRuleRecord> rules, IEnumerable<CategoryRecord> categories, decimal fallbackPercent)
+    /// <param name="platformPercent">finance.MarketplaceConfig.CommissionPercent: the platform default. When set it replaces the
+    /// Default rule (seller and category rules still win).</param>
+    public CommissionResolver(IReadOnlyList<CommissionRuleRecord> rules, IEnumerable<CategoryRecord> categories, decimal fallbackPercent,
+        decimal? platformPercent = null)
     {
         _rules = rules.Where(r => r.IsActive).ToList();
         _categories = categories.ToDictionary(c => c.Id);
         _fallbackPercent = fallbackPercent;
+        _platformPercent = platformPercent;
     }
 
     private IEnumerable<CommissionRuleRecord> InForce(DateTime at) =>
@@ -61,6 +66,8 @@ public sealed class CommissionResolver
         foreach (var id in chain)
             if (_categories.TryGetValue(id, out var c) && c.CommissionPercent is decimal pct)
                 return new CommissionChoice(pct, $"Category default ({c.Name})", null);
+
+        if (_platformPercent is decimal platform) return new CommissionChoice(platform, "Platform commission (marketplace settings)", null);
 
         var def = rules.FirstOrDefault(x => x.Scope == CommissionScope.Default);
         return def is not null
@@ -107,7 +114,9 @@ public static class PostingCalculator
         var details = new List<PostingLineDetail>();
         decimal sale = 0, refund = 0, taxable = 0, lineCommission = 0;
 
-        foreach (var line in lines.Where(l => l.Status != 8))
+        // RTO: the parcel never reached the buyer, so nothing was sold: no sale, no commission, no TCS. Only the courier
+        // charges are taken from the seller (forward + RTO, 100%).
+        foreach (var line in lines.Where(l => l.Status != 8 && !so.IsRto))
         {
             var platformShare = so.DiscountTotal > 0 ? Round(line.Discount * so.PlatformDiscount / so.DiscountTotal) : 0m;
             var saleValue = line.LineTotal + platformShare;
@@ -154,8 +163,14 @@ public static class PostingCalculator
         var totalCommission = lineCommission + fixedFee;
         var commissionGst = Round(totalCommission * options.CommissionGstPercent / 100m);
         var tcs = Round(taxable * options.TcsPercent / 100m);
-        var shipping = so.IsSelfShipped ? so.ShippingFee : 0m;
-        var payable = sale - refund - totalCommission - commissionGst - tcs + shipping;
+        var shipping = so.IsSelfShipped && !so.IsRto ? so.ShippingFee : 0m;
+
+        // Per-parcel courier charges (each seller's parcel is booked and charged on its own).
+        var forwardShipping = Round(Math.Max(0m, so.ForwardShippingCost));
+        var rtoShipping = so.IsRto ? Round(Math.Max(0m, so.RtoShippingCost)) : 0m;
+        var returnShipping = so.IsRto ? 0m : Round(Math.Max(0m, so.SellerReturnShippingDeduction));
+
+        var payable = sale - refund - totalCommission - commissionGst - tcs + shipping - forwardShipping - rtoShipping - returnShipping;
 
         var units = lines.Where(l => l.Status != 8).Sum(l => l.Qty);
         var entries = new List<LedgerEntryWrite>();
@@ -170,6 +185,9 @@ public static class PostingCalculator
         Add(LedgerEntryType.CommissionGst, -commissionGst, $"GST {options.CommissionGstPercent:0.##}% on commission ({so.SubOrderNumber})");
         Add(LedgerEntryType.Tcs, -tcs, $"TCS {options.TcsPercent:0.##}% on taxable value {taxable:0.00} ({so.SubOrderNumber})");
         Add(LedgerEntryType.ShippingFee, shipping, $"Delivery fee for self-shipped {so.SubOrderNumber}");
+        Add(LedgerEntryType.ForwardShipping, -forwardShipping, $"Courier charge for {so.SubOrderNumber} (100% of the parcel's shipping)");
+        Add(LedgerEntryType.RtoShipping, -rtoShipping, $"RTO charge for {so.SubOrderNumber} (not delivered, returned to you)");
+        Add(LedgerEntryType.ReturnShipping, -returnShipping, $"Your share of the return pickup charge on {so.SubOrderNumber}");
 
         return new SellerOrderPostingWrite
         {
@@ -189,6 +207,11 @@ public static class PostingCalculator
             Tcs = tcs,
             ShippingCredit = shipping,
             NetAmount = payable,
+            CodFeeAmount = so.CodFeeAmount,
+            ForwardShippingDeduction = forwardShipping,
+            RtoShippingDeduction = rtoShipping,
+            ReturnShippingDeduction = returnShipping,
+            IsRto = so.IsRto,
             TcsPercent = options.TcsPercent,
             AvailableOn = so.ReturnWindowEndAt.AddDays(options.SettlementDelayDays),
             Detail = JsonSerializer.Serialize(details, Json),

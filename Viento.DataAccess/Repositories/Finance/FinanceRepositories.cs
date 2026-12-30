@@ -62,6 +62,11 @@ internal sealed class FinanceRepository(IStoredProcedureExecutor sp) : IFinanceR
             v.TcsPercent,
             v.AvailableOn,
             v.Detail,
+            v.CodFeeAmount,
+            v.ForwardShippingDeduction,
+            v.RtoShippingDeduction,
+            v.ReturnShippingDeduction,
+            v.IsRto,
             Entries = Tvp.Create("[finance].[LedgerEntryTvp]", t =>
             {
                 t.Columns.Add("EntryType", typeof(byte));

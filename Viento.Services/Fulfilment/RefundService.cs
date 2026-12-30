@@ -54,7 +54,9 @@ internal sealed record OrderRefundInput(
     long? RefId,
     string IdempotencyKey,
     long? CreatedBy,
-    RefundBank? Bank);
+    RefundBank? Bank,
+    decimal ReverseShippingCost = 0,
+    decimal CustomerReturnShippingDeduction = 0);
 
 /// <summary>Used by fulfilment and returns inside their own unit of work.</summary>
 internal interface IRefundCreator
@@ -130,6 +132,8 @@ internal sealed class RefundService(
             RefType = input.RefType,
             RefId = input.RefId,
             CreatedBy = input.CreatedBy,
+            ReverseShippingCost = input.ReverseShippingCost,
+            CustomerReturnShippingDeduction = input.CustomerReturnShippingDeduction,
         }, cancellationToken);
         if (created.IsNew)
             logger.LogInformation("Refund {RefundId} of {Amount} created for order {OrderNumber} ({RefType}).", created.Id, input.Amount,

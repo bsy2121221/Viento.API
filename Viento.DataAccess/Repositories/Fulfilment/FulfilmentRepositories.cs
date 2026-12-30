@@ -308,6 +308,8 @@ internal sealed class RefundRepository(IStoredProcedureExecutor sp) : IRefundRep
             v.BankAccountLast4,
             v.BankIfsc,
             v.CreatedBy,
+            v.ReverseShippingCost,
+            v.CustomerReturnShippingDeduction,
         }, cancellationToken))!;
 
     public Task<RefundRecord?> GetAsync(long? id, string? gatewayRefundId, CancellationToken cancellationToken = default) =>

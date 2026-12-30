@@ -252,6 +252,9 @@ internal sealed class OrderService(
         }
 
         var firstActive = data.SellerOrders.FirstOrDefault(x => x.Status != OrderStatus.Cancelled)?.Id;
+        // COD fee per seller parcel; orders placed before that rule carry the whole fee on the first active parcel.
+        var perSellerCod = data.SellerOrders.Any(x => x.CodFeeAmount > 0);
+        decimal CodShare(SellerOrderRecord x) => o.PaymentMethod != PaymentMethod.Cod ? 0 : perSellerCod ? x.CodFeeAmount : x.Id == firstActive ? o.CodFee : 0;
         var sellerOrders = data.SellerOrders.Select(s =>
         {
             var items = data.Items.Where(i => i.SellerOrderId == s.Id).Select(i => Item(i, s)).ToList();
@@ -287,7 +290,19 @@ internal sealed class OrderService(
                 },
                 CodAmount = viewer == Viewer.Buyer || o.PaymentMethod != PaymentMethod.Cod || s.Status == OrderStatus.Cancelled
                     ? null
-                    : active.Sum(i => i.LineTotal) + s.ShippingFee + (s.Id == firstActive ? o.CodFee : 0),
+                    : active.Sum(i => i.LineTotal) + s.ShippingFee + CodShare(s),
+                CodFee = o.PaymentMethod == PaymentMethod.Cod ? CodShare(s) : 0,
+                ShippingCosts = viewer == Viewer.Buyer ? null : new SellerOrderShippingCostResponse
+                {
+                    EstimatedForward = s.EstimatedForwardShippingCost,
+                    ActualForward = s.ActualForwardShippingCost,
+                    Rto = s.RtoShippingCost,
+                    ReverseTotal = s.ReverseShippingCost,
+                    BuyerReturnShare = s.CustomerReturnShippingDeduction,
+                    SellerReturnShare = s.SellerReturnShippingDeduction,
+                    CourierName = s.ShippingCourierName,
+                    ChargedToSeller = (s.ActualForwardShippingCost ?? s.EstimatedForwardShippingCost ?? 0) + (s.RtoShippingCost ?? 0) + s.SellerReturnShippingDeduction,
+                },
                 Shipments = mappedShipments.Where(x => shipmentIds[x.Id].SellerOrderId == s.Id && shipmentIds[x.Id].ReturnRequestId is null).ToList(),
                 Invoice = data.Invoices.Where(d => d.SellerOrderId == s.Id).Select(d => Doc(d, true)).FirstOrDefault(),
                 CreditNotes = data.CreditNotes.Where(d => d.SellerOrderId == s.Id).Select(d => Doc(d, false)).ToList(),

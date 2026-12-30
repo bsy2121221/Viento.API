@@ -80,6 +80,7 @@ internal sealed class FinanceService(
     IPublicSellerRepository publicSellers,
     IAuditRepository audit,
     IOutboxRepository outbox,
+    IMarketplaceSettingsService marketplace,
     IUnitOfWork unitOfWork,
     IClock clock,
     IOptions<FinanceOptions> options,
@@ -159,7 +160,8 @@ internal sealed class FinanceService(
     {
         var rules = await finance.ListRulesAsync(true, null, null, null, cancellationToken);
         var tree = await categories.GetAsync(true, cancellationToken);
-        return new CommissionResolver(rules, tree, _o.DefaultCommissionPercent);
+        var market = await marketplace.GetAsync(cancellationToken);
+        return new CommissionResolver(rules, tree, _o.DefaultCommissionPercent, market.CommissionPercent);
     }
 
     // ---------------------------------------------------------------- Posting
@@ -631,6 +633,9 @@ internal sealed class FinanceService(
         LedgerEntryType.ShippingFee => "Shipping",
         LedgerEntryType.Adjustment => "Adjustment",
         LedgerEntryType.Payout => "Payout",
+        LedgerEntryType.ForwardShipping => "Shipping charge",
+        LedgerEntryType.RtoShipping => "RTO charge",
+        LedgerEntryType.ReturnShipping => "Return shipping (your share)",
         _ => type.ToString(),
     };
 
@@ -675,6 +680,11 @@ internal sealed class FinanceService(
         TcsPercent = p.TcsPercent,
         ShippingCredit = p.ShippingCredit,
         NetAmount = p.NetAmount,
+        CodFeeAmount = p.CodFeeAmount,
+        ForwardShippingDeduction = p.ForwardShippingDeduction,
+        RtoShippingDeduction = p.RtoShippingDeduction,
+        ReturnShippingDeduction = p.ReturnShippingDeduction,
+        IsRto = p.IsRto,
         Lines = PostingCalculator.ReadDetail(p.Detail),
         PostedAt = p.PostedAt,
     };

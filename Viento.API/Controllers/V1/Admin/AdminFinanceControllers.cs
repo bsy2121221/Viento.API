@@ -231,3 +231,27 @@ public sealed class AdminAuditController(IAuditService audit) : ApiControllerBas
     public async Task<IActionResult> List([FromQuery] AuditListQuery query, CancellationToken cancellationToken) =>
         Ok(await audit.ListAsync(query, cancellationToken));
 }
+
+/// <summary>
+/// Marketplace commercial settings (finance.MarketplaceConfig): commission %, COD fee per seller parcel, the buyer / seller
+/// split of return pickup charges, free delivery for buyers and the RTO charge fallback. Read: finance.view; change:
+/// finance.payout. Changes apply to new checkouts and to seller orders posted from then on (cached for 60 s).
+/// </summary>
+[Route(ApiRoutes.V1 + "/admin/finance/marketplace-config")]
+[Authorize(Policy = Policies.FinanceView)]
+public sealed class AdminMarketplaceConfigController(ICurrentUser currentUser, IMarketplaceSettingsService settings) : ApiControllerBase
+{
+    [HttpGet]
+    [ProducesResponseType<MarketplaceSettingsResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Get(CancellationToken cancellationToken) => Ok(await settings.GetResponseAsync(cancellationToken));
+
+    /// <summary>
+    /// Example: { "commissionPercent": 10, "codFeeAmount": 35, "customerReturnShippingSharePercent": 50,
+    /// "sellerReturnShippingSharePercent": 50, "freeDeliveryForCustomers": true, "rtoChargePercentOfForward": 100, "rowVersion": "..." }
+    /// </summary>
+    [HttpPut]
+    [Authorize(Policy = Policies.FinancePayout)]
+    [ProducesResponseType<MarketplaceSettingsResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Save([FromBody] SaveMarketplaceSettingsRequest request, CancellationToken cancellationToken) =>
+        FromResult(await settings.SaveAsync(currentUser.RequiredUserId, request, cancellationToken));
+}

@@ -69,4 +69,36 @@ public sealed class SimulatedShippingOptions
 {
     /// <summary>Token the simulated tracking webhooks carry (x-api-key), like Shiprocket.</summary>
     public string WebhookToken { get; set; } = "dev-only-simulated-shipping-token";
+
+    /// <summary>Simulated rate card (development only): charge for the first 500 g.</summary>
+    public decimal RateFirstHalfKg { get; set; } = 45m;
+
+    /// <summary>Each further 500 g.</summary>
+    public decimal RatePerExtraHalfKg { get; set; } = 30m;
+
+    /// <summary>Added for cash on delivery parcels.</summary>
+    public decimal CodCharge { get; set; } = 30m;
+
+    /// <summary>Return pickups cost this much more than the forward freight.</summary>
+    public decimal ReturnSurchargePercent { get; set; } = 20m;
+}
+
+/// <summary>Bound from "Shipping:Costs": when and how courier rates are quoted for the seller ledger.</summary>
+public sealed class ShippingCostOptions
+{
+    public const string SectionName = "Shipping:Costs";
+
+    /// <summary>Quote each seller parcel's forward rate right after the order is placed (else only the background sweep does).</summary>
+    public bool EstimateOnOrderPlaced { get; set; } = true;
+
+    /// <summary>Longest time the order placement waits for the rate quotes (the background sweep retries what is missing).</summary>
+    public int EstimateTimeoutSeconds { get; set; } = 8;
+
+    /// <summary>Failed quotes per seller order before the sweep gives up (the booked rate is still recorded at AWB time).</summary>
+    public int MaxEstimateAttempts { get; set; } = 5;
+
+    /// <summary>The sweep only looks at seller orders placed in the last this many days.</summary>
+    public int EstimateMaxAgeDays { get; set; } = 7;
+
+    public int SweepBatchSize { get; set; } = 50;
 }

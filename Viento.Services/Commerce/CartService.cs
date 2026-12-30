@@ -6,6 +6,7 @@ using Viento.Models.Catalog;
 using Viento.Models.Common;
 using Viento.Models.Ordering;
 using Viento.Services.Catalog;
+using Viento.Services.Finance;
 
 namespace Viento.Services.Commerce;
 
@@ -51,6 +52,7 @@ internal sealed class CartService(
     IProductRepository products,
     ICouponLoader couponLoader,
     IOptions<CheckoutOptions> options,
+    IMarketplaceSettingsService marketplace,
     IClock clock) : ICartService, ICartReader
 {
     private readonly CheckoutOptions _options = options.Value;
@@ -135,7 +137,7 @@ internal sealed class CartService(
             return Error.Validation("Cart.Empty", "Add an item to your cart before applying a coupon.");
 
         var coupon = await couponLoader.LoadAsync(code, owner.UserId, cancellationToken);
-        var pricing = PricingEngine.Price(snapshot.Lines, coupon, code, null, _options, clock.UtcNow);
+        var pricing = PricingEngine.Price(snapshot.Lines, coupon, code, null, _options, await marketplace.GetAsync(cancellationToken), clock.UtcNow);
         if (pricing.Coupon is not { IsApplied: true })
             return Error.Validation("Cart.CouponNotApplicable", pricing.Coupon?.Message ?? "This coupon code is not valid.");
 
@@ -250,7 +252,7 @@ internal sealed class CartService(
 
         var code = data.Cart.CouponCode;
         var coupon = code is null ? null : await couponLoader.LoadAsync(code, owner.UserId, cancellationToken);
-        var pricing = PricingEngine.Price(snapshot.Lines, coupon, code, null, _options, clock.UtcNow);
+        var pricing = PricingEngine.Price(snapshot.Lines, coupon, code, null, _options, await marketplace.GetAsync(cancellationToken), clock.UtcNow);
 
         // Saved-for-later lines are shown with their current details but not priced.
         var savedItems = data.Items.Where(i => i.IsSavedForLater).ToList();
@@ -283,6 +285,8 @@ internal sealed class CartService(
                 Savings = pricing.MrpTotal - pricing.ItemsTotal + pricing.DiscountTotal + pricing.ShippingDiscount,
                 AddForFreeShipping = pricing.Sellers.Count == 1 ? pricing.Sellers[0].AddForFreeShipping : null,
                 SellerCount = pricing.Sellers.Count,
+                IsFreeDelivery = pricing.IsFreeDelivery,
+                CodFeePerSeller = pricing.CodFeePerSeller,
             },
             Coupon = pricing.Coupon is null ? null : new AppliedCouponResponse
             {

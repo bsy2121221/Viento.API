@@ -100,6 +100,8 @@ public static class DataAccessExtensions
         services.AddScoped<IFinanceRepository, FinanceRepository>();
         services.AddScoped<IFinanceOrderSource, FinanceOrderSource>();
         services.AddScoped<ICodCollectionRepository, CodCollectionRepository>();
+        services.AddScoped<IMarketplaceConfigRepository, MarketplaceConfigRepository>();
+        services.AddScoped<IShippingCostRepository, ShippingCostRepository>();
         services.AddScoped<IReportingRepository, ReportingRepository>();
         services.AddScoped<IAuditRepository, AuditRepository>();
 

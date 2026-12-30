@@ -23,6 +23,15 @@ public enum LedgerEntryType : byte
     ShippingFee = 6,
     Adjustment = 7,
     Payout = 8,
+
+    /// <summary>Courier charge of a VIENTO-booked parcel (100% charged to the seller).</summary>
+    ForwardShipping = 9,
+
+    /// <summary>Courier charge for bringing an undelivered parcel back (RTO).</summary>
+    RtoShipping = 10,
+
+    /// <summary>The seller's share of a return pickup charge.</summary>
+    ReturnShipping = 11,
 }
 
 /// <summary>finance.Settlements.Status.</summary>
@@ -145,6 +154,20 @@ public sealed class PostingCandidateRecord
     public decimal ShippingFee { get; init; }
     public decimal Total { get; init; }
     public bool IsSelfShipped { get; init; }
+
+    /// <summary>Not delivered (RTO): no sale, no commission; only the forward and RTO courier charges are posted.</summary>
+    public bool IsRto { get; init; }
+
+    /// <summary>COD fee the buyer paid for this parcel (kept by VIENTO).</summary>
+    public decimal CodFeeAmount { get; init; }
+
+    /// <summary>Courier charge VIENTO paid for this parcel (0 when self-shipped).</summary>
+    public decimal ForwardShippingCost { get; init; }
+
+    public decimal RtoShippingCost { get; init; }
+
+    /// <summary>Seller share of the pickup charges of refunded returns.</summary>
+    public decimal SellerReturnShippingDeduction { get; init; }
 }
 
 /// <summary>ordering.usp_SellerOrder_ListForPosting result 2.</summary>
@@ -201,6 +224,11 @@ public sealed class SellerOrderPostingWrite
     public decimal Tcs { get; init; }
     public decimal ShippingCredit { get; init; }
     public decimal NetAmount { get; init; }
+    public decimal CodFeeAmount { get; init; }
+    public decimal ForwardShippingDeduction { get; init; }
+    public decimal RtoShippingDeduction { get; init; }
+    public decimal ReturnShippingDeduction { get; init; }
+    public bool IsRto { get; init; }
     public decimal TcsPercent { get; init; }
     public DateTime AvailableOn { get; init; }
     public string? Detail { get; init; }
@@ -262,6 +290,11 @@ public sealed class PostingRecord
     public decimal TcsPercent { get; init; }
     public decimal ShippingCredit { get; init; }
     public decimal NetAmount { get; init; }
+    public decimal CodFeeAmount { get; init; }
+    public decimal ForwardShippingDeduction { get; init; }
+    public decimal RtoShippingDeduction { get; init; }
+    public decimal ReturnShippingDeduction { get; init; }
+    public bool IsRto { get; init; }
     public string? Detail { get; init; }
     public DateTime PostedAt { get; init; }
 }
@@ -286,6 +319,11 @@ public sealed class PostingResponse
     public decimal TcsPercent { get; init; }
     public decimal ShippingCredit { get; init; }
     public decimal NetAmount { get; init; }
+    public decimal CodFeeAmount { get; init; }
+    public decimal ForwardShippingDeduction { get; init; }
+    public decimal RtoShippingDeduction { get; init; }
+    public decimal ReturnShippingDeduction { get; init; }
+    public bool IsRto { get; init; }
     public IReadOnlyList<PostingLineDetail> Lines { get; init; } = [];
     public DateTime PostedAt { get; init; }
 }
@@ -468,6 +506,11 @@ public sealed class SettlementOrderRecord
     public decimal Tcs { get; init; }
     public decimal ShippingCredit { get; init; }
     public decimal NetAmount { get; init; }
+    public decimal CodFeeAmount { get; init; }
+    public decimal ForwardShippingDeduction { get; init; }
+    public decimal RtoShippingDeduction { get; init; }
+    public decimal ReturnShippingDeduction { get; init; }
+    public bool IsRto { get; init; }
     public DateTime PostedAt { get; init; }
 }
 

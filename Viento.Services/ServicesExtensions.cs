@@ -95,6 +95,8 @@ public static class ServicesExtensions
         // Finance (commission, seller ledger, TCS, settlements), dashboards, reports and the audit log
         services.Configure<FinanceOptions>(configuration.GetSection(FinanceOptions.SectionName));
         services.AddScoped<IFinanceService, FinanceService>();
+        services.AddSingleton<MarketplaceSettingsCache>();
+        services.AddScoped<IMarketplaceSettingsService, MarketplaceSettingsService>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IAuditService, AuditService>();
         services.AddHostedService<FinanceMaintenanceWorker>();
@@ -192,6 +194,8 @@ public static class ServicesExtensions
         services.AddScoped<IRefundService>(sp => sp.GetRequiredService<RefundService>());
         services.AddScoped<IRefundCreator>(sp => sp.GetRequiredService<RefundService>());
         services.AddScoped<ShipmentBooker>();
+        services.Configure<ShippingCostOptions>(configuration.GetSection(ShippingCostOptions.SectionName));
+        services.AddScoped<IShippingCostService, ShippingCostService>();
         services.AddScoped<IFulfilmentService, FulfilmentService>();
         services.AddScoped<IReturnService, ReturnService>();
         services.AddScoped<IOutboxMessageHandler, DirectNoticeHandler>();

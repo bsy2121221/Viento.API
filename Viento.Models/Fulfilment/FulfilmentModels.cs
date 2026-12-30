@@ -146,6 +146,17 @@ public sealed class SellerOrderDetailRecord
     public string? BuyerEmail { get; init; }
     public DateTime PlacedAt { get; init; }
     public decimal CodFeeShare { get; init; }
+
+    /// <summary>This parcel's own COD fee (per-seller rule).</summary>
+    public decimal CodFeeAmount { get; init; }
+
+    public decimal? EstimatedForwardShippingCost { get; init; }
+    public decimal? ActualForwardShippingCost { get; init; }
+    public decimal? RtoShippingCost { get; init; }
+    public decimal ReverseShippingCost { get; init; }
+    public decimal CustomerReturnShippingDeduction { get; init; }
+    public decimal SellerReturnShippingDeduction { get; init; }
+    public string? ShippingCourierName { get; init; }
 }
 
 public sealed class DocumentRefRecord
@@ -246,6 +257,15 @@ public sealed class ReturnCreatedRecord
     public long ReturnId { get; init; }
     public string ReturnNumber { get; init; } = string.Empty;
     public decimal RefundAmount { get; init; }
+
+    /// <summary>Return pickup charge (null = not quoted: self-arranged pickup).</summary>
+    public decimal? ReverseShippingCost { get; init; }
+
+    /// <summary>Buyer's share of the pickup charge, taken off the refund.</summary>
+    public decimal CustomerReturnShippingDeduction { get; init; }
+
+    /// <summary>Seller's share of the pickup charge, charged to the seller ledger.</summary>
+    public decimal SellerReturnShippingDeduction { get; init; }
 }
 
 /// <summary>ordering.usp_Return_Get result 1.</summary>
@@ -270,6 +290,15 @@ public sealed class ReturnRecord
     public ReturnStatus Status { get; init; }
     public RefundMethod? RefundMethod { get; init; }
     public decimal RefundAmount { get; init; }
+
+    /// <summary>Return pickup charge (null = not quoted: self-arranged pickup).</summary>
+    public decimal? ReverseShippingCost { get; init; }
+
+    /// <summary>Buyer's share of the pickup charge, taken off the refund.</summary>
+    public decimal CustomerReturnShippingDeduction { get; init; }
+
+    /// <summary>Seller's share of the pickup charge, charged to the seller ledger.</summary>
+    public decimal SellerReturnShippingDeduction { get; init; }
     public string? SellerNote { get; init; }
     public string? BankHolderName { get; init; }
     public string? BankAccountEncrypted { get; init; }
@@ -341,6 +370,8 @@ public sealed class ReturnListRecord
     public ReturnStatus Status { get; init; }
     public RefundMethod? RefundMethod { get; init; }
     public decimal RefundAmount { get; init; }
+
+    public decimal CustomerReturnShippingDeduction { get; init; }
     public DateTime RequestedAt { get; init; }
     public DateTime? ClosedAt { get; init; }
     public string? City { get; init; }
@@ -620,6 +651,11 @@ public sealed record RefundWrite
     public string? BankAccountLast4 { get; init; }
     public string? BankIfsc { get; init; }
     public long? CreatedBy { get; init; }
+
+
+    /// <summary>Return refunds: the return pickup charge and the buyer's share already taken off Amount.</summary>
+    public decimal ReverseShippingCost { get; init; }
+    public decimal CustomerReturnShippingDeduction { get; init; }
 }
 
 public sealed class RefundCreatedRecord
@@ -989,6 +1025,13 @@ public sealed class ReturnListItemResponse
     public ReturnStatus Status { get; init; }
     public RefundMethod? RefundMethod { get; init; }
     public decimal RefundAmount { get; init; }
+
+
+    /// <summary>Buyer's share of the return pickup charge, taken off the refund (e.g. 50% of 80 = 40).</summary>
+    public decimal ReturnShippingDeduction { get; init; }
+
+    /// <summary>What the buyer gets back: RefundAmount - ReturnShippingDeduction.</summary>
+    public decimal NetRefundAmount { get; init; }
     public DateTime RequestedAt { get; init; }
     public DateTime? ClosedAt { get; init; }
     public int ItemCount { get; init; }
@@ -1013,6 +1056,22 @@ public sealed class ReturnResponse
     public ReturnStatus Status { get; init; }
     public RefundMethod? RefundMethod { get; init; }
     public decimal RefundAmount { get; init; }
+
+
+    /// <summary>Buyer's share of the return pickup charge, taken off the refund (e.g. 50% of 80 = 40).</summary>
+    public decimal ReturnShippingDeduction { get; init; }
+
+    /// <summary>What the buyer gets back: RefundAmount - ReturnShippingDeduction.</summary>
+    public decimal NetRefundAmount { get; init; }
+
+    /// <summary>Return pickup charge (null until quoted: the seller may arrange the pickup).</summary>
+    public decimal? ReverseShippingCost { get; init; }
+
+    /// <summary>Seller's share of the pickup charge (seller and admin views only).</summary>
+    public decimal? SellerReturnShippingDeduction { get; init; }
+
+    public decimal CustomerReturnShippingSharePercent { get; init; }
+    public decimal SellerReturnShippingSharePercent { get; init; }
     public string? SellerNote { get; init; }
     public string? BankAccountLast4 { get; init; }
     public string? BankIfsc { get; init; }

@@ -49,16 +49,19 @@ internal sealed class FulfilmentMaintenanceWorker(
     private async Task RunOnceAsync(CancellationToken cancellationToken)
     {
         // Each step gets its own scope (and so its own unit of work).
-        int cancelled, refunded, tracked;
+        int cancelled, refunded, tracked, estimated;
         await using (var scope = scopeFactory.CreateAsyncScope())
             cancelled = await scope.ServiceProvider.GetRequiredService<IFulfilmentService>().AutoCancelOverdueAsync(cancellationToken);
         await using (var scope = scopeFactory.CreateAsyncScope())
             refunded = await scope.ServiceProvider.GetRequiredService<IRefundService>().ProcessDueAsync(cancellationToken);
         await using (var scope = scopeFactory.CreateAsyncScope())
             tracked = await scope.ServiceProvider.GetRequiredService<IFulfilmentService>().PollTrackingAsync(cancellationToken);
+        // Seller parcels whose courier rate could not be quoted when the order was placed.
+        await using (var scope = scopeFactory.CreateAsyncScope())
+            estimated = await scope.ServiceProvider.GetRequiredService<IShippingCostService>().EstimatePendingAsync(null, cancellationToken);
 
-        if (cancelled + refunded + tracked > 0)
-            logger.LogInformation("Fulfilment maintenance: {Cancelled} orders auto-cancelled, {Refunded} refunds completed, {Tracked} tracking updates.",
-                cancelled, refunded, tracked);
+        if (cancelled + refunded + tracked + estimated > 0)
+            logger.LogInformation("Fulfilment maintenance: {Cancelled} orders auto-cancelled, {Refunded} refunds completed, {Tracked} tracking updates, {Estimated} shipping estimates.",
+                cancelled, refunded, tracked, estimated);
     }
 }

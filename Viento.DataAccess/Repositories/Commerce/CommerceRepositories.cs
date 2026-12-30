@@ -238,6 +238,7 @@ internal sealed class OrderRepository(IStoredProcedureExecutor sp) : IOrderRepos
             p.ShippingTotal,
             p.TaxTotal,
             v.CodFee,
+            CodFeePerSeller = v.PaymentMethod == PaymentMethod.Cod && p.CodSellerCount > 0 ? p.CodFeePerSeller : (decimal?)null,
             GrandTotal = p.GrandTotal + v.CodFee,
             v.CouponCode,
             v.BuyerName,

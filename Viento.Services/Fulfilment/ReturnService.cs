@@ -13,6 +13,7 @@ using Viento.Models.Fulfilment;
 using Viento.Models.Ordering;
 using Viento.Models.Sellers;
 using Viento.Services.Commerce;
+using Viento.Services.Finance;
 using Viento.Services.Infrastructure.Storage;
 using Viento.Services.Notifications;
 using Viento.Services.Sellers;
@@ -59,6 +60,8 @@ internal sealed partial class ReturnService(
     ISellerRepository sellers,
     IShippingProvider provider,
     ShipmentBooker booker,
+    IShippingCostService shippingCosts,
+    IMarketplaceSettingsService marketplace,
     IRefundCreator refundCreator,
     IGstDocumentIssuer documents,
     IBankAccountProtector protector,
@@ -334,8 +337,12 @@ internal sealed partial class ReturnService(
                     RefundBank? bank = r.RefundMethod == RefundMethod.BankTransfer && r.BankAccountEncrypted is not null
                         ? new RefundBank(r.BankHolderName ?? r.BuyerName, r.BankAccountEncrypted, r.BankAccountLast4 ?? "", r.BankIfsc ?? "")
                         : null;
-                    refundId = await refundCreator.CreateForOrderAsync(new OrderRefundInput(r.OrderId, r.OrderNumber, r.UserId, r.PaymentMethod, r.RefundAmount,
-                        $"Return {r.ReturnNumber}", "Return", r.Id, $"return:{r.Id}", userId, bank), cancellationToken);
+                    // The buyer pays their share (CustomerReturnShippingSharePercent) of this seller's return pickup charge:
+                    // refund = items paid - share. The seller's share is charged to the seller ledger when the order is posted.
+                    var deduction = Math.Min(r.RefundAmount, r.CustomerReturnShippingDeduction);
+                    refundId = await refundCreator.CreateForOrderAsync(new OrderRefundInput(r.OrderId, r.OrderNumber, r.UserId, r.PaymentMethod,
+                        r.RefundAmount - deduction, $"Return {r.ReturnNumber}", "Return", r.Id, $"return:{r.Id}", userId, bank,
+                        r.ReverseShippingCost ?? 0m, deduction), cancellationToken);
                     await fulfilment.SetReturnStatusAsync(r.Id, "6", ReturnStatus.Refunded, null, null, sellerId, userId, cancellationToken);
 
                     var lines = data.Items.Select(i => new CreditLine(so.Items.First(x => x.Id == i.OrderItemId), i.Qty, i.RefundAmount)).ToList();
@@ -345,7 +352,8 @@ internal sealed partial class ReturnService(
                         ? "to your original payment method"
                         : $"to your bank account ending {r.BankAccountLast4} within 3 working days";
                     await outbox.EnqueueNoticeAsync(BuyerNotice(r, TemplateCodes.ReturnRefundStarted,
-                        ("amount", Notices.Rupees(r.RefundAmount)), ("refundHow", how)), cancellationToken);
+                        ("amount", Notices.Rupees(r.RefundAmount - Math.Min(r.RefundAmount, r.CustomerReturnShippingDeduction))), ("refundHow", how)),
+                        cancellationToken);
                 }
                 else
                     await outbox.EnqueueNoticeAsync(BuyerNotice(r, TemplateCodes.ExchangeReceived), cancellationToken);
@@ -489,6 +497,9 @@ internal sealed partial class ReturnService(
                     null, userId, cancellationToken);
                 return 0;
             }, cancellationToken);
+
+            // Reverse pickup charge of this seller's parcel, split buyer / seller (50/50 by default). Best effort.
+            await shippingCosts.RecordReturnPickupAsync(r, booking, booked, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -577,6 +588,7 @@ internal sealed partial class ReturnService(
     private async Task<ReturnResponse> MapAsync(ReturnData data, DocumentViewer viewer, CancellationToken cancellationToken)
     {
         var r = data.Return;
+        var market = await marketplace.GetAsync(cancellationToken);
         var shipments = await shipping.ListAsync(null, null, r.Id, cancellationToken);
         var refunds = (await refundRepository.ListAsync(r.OrderId, null, null, null, null, new PagedRequest { PageNumber = 1, PageSize = 50 },
                 cancellationToken)).Items.Where(x => x.RefType == "Return" && x.RefId == r.Id).ToList();
@@ -610,6 +622,13 @@ internal sealed partial class ReturnService(
             Status = r.Status,
             RefundMethod = r.RefundMethod,
             RefundAmount = r.RefundAmount,
+
+            ReturnShippingDeduction = r.CustomerReturnShippingDeduction,
+            NetRefundAmount = r.RefundAmount - r.CustomerReturnShippingDeduction,
+            ReverseShippingCost = r.ReverseShippingCost,
+            SellerReturnShippingDeduction = viewer == DocumentViewer.Buyer ? null : r.SellerReturnShippingDeduction,
+            CustomerReturnShippingSharePercent = market.CustomerReturnShippingSharePercent,
+            SellerReturnShippingSharePercent = market.SellerReturnShippingSharePercent,
             SellerNote = r.SellerNote,
             BankAccountLast4 = viewer == DocumentViewer.Seller ? null : r.BankAccountLast4,
             BankIfsc = viewer == DocumentViewer.Seller ? null : r.BankIfsc,
@@ -687,6 +706,9 @@ internal sealed partial class ReturnService(
             Status = r.Status,
             RefundMethod = r.RefundMethod,
             RefundAmount = r.RefundAmount,
+
+            ReturnShippingDeduction = r.CustomerReturnShippingDeduction,
+            NetRefundAmount = r.RefundAmount - r.CustomerReturnShippingDeduction,
             RequestedAt = r.RequestedAt,
             ClosedAt = r.ClosedAt,
             ItemCount = r.ItemCount,

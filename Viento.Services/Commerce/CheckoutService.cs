@@ -10,6 +10,7 @@ using Viento.Models.Common;
 using Viento.Models.Ordering;
 using Viento.Models.Payments;
 using Viento.Services.People;
+using Viento.Services.Finance;
 
 namespace Viento.Services.Commerce;
 
@@ -41,6 +42,7 @@ internal sealed class CheckoutService(
     IOrderPlacer placer,
     IUnitOfWork unitOfWork,
     IOptions<CheckoutOptions> checkoutOptions,
+    IMarketplaceSettingsService marketplace,
     IOptions<PaymentOptions> paymentOptions,
     IClock clock,
     ILogger<CheckoutService> logger) : ICheckoutService
@@ -74,7 +76,8 @@ internal sealed class CheckoutService(
 
         var code = cart.Data.Cart?.CouponCode;
         var coupon = code is null ? null : await couponLoader.LoadAsync(code, userId, cancellationToken);
-        var pricing = PricingEngine.Price(cart.Lines, coupon, code, new PricingDestination(address.Pincode, pin), _options, clock.UtcNow);
+        var pricing = PricingEngine.Price(cart.Lines, coupon, code, new PricingDestination(address.Pincode, pin), _options,
+            await marketplace.GetAsync(cancellationToken), clock.UtcNow);
 
         var snapshot = new AddressSnapshot
         {
@@ -256,6 +259,7 @@ internal sealed class CheckoutService(
                 Discount = g.Discount,
                 Shipping = g.ShippingFee,
                 ShippingWaived = g.ShippingWaived,
+                CodFee = g.CodFee,
                 Total = g.Total,
                 Items = pricing.Lines.Where(l => l.SellerId == g.SellerId).Select(l => new CheckoutLineResponse
                 {
@@ -284,6 +288,9 @@ internal sealed class CheckoutService(
             Total = s.GrandTotal,
             CodFee = s.CodFee,
             CodTotal = s.GrandTotal + s.CodFee,
+            CodFeePerSeller = pricing.CodSellerCount > 0 ? pricing.CodFeePerSeller : s.CodFee,
+            CodSellerCount = pricing.CodSellerCount > 0 ? pricing.CodSellerCount : 1,
+            IsFreeDelivery = pricing.IsFreeDelivery,
             IsCodAvailable = s.IsCodAvailable,
             CodUnavailableReason = s.CodUnavailableReason,
             Coupon = pricing.Coupon,

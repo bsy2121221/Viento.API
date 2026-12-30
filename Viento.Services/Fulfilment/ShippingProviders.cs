@@ -39,7 +39,25 @@ internal sealed record BookedShipment(
     string? TrackingUrl,
     string? LabelUrl,
     byte[]? LabelPdf,
-    DateTime? PickupScheduledAt);
+    DateTime? PickupScheduledAt,
+    int? CourierCompanyId = null);
+
+/// <summary>
+/// A courier rate question for one seller parcel: from that seller's pickup PIN code to the buyer (or back, IsReturn).
+/// PreferredCourierId / PreferredCourierName pick the booked courier's rate (actual cost) instead of the recommended one.
+/// </summary>
+internal sealed record ShippingRateRequest(
+    string PickupPincode,
+    string DeliveryPincode,
+    int WeightGrams,
+    bool IsCod,
+    decimal DeclaredValue,
+    bool IsReturn,
+    int? PreferredCourierId = null,
+    string? PreferredCourierName = null);
+
+/// <summary>The courier charge for a parcel (GST included, as Shiprocket reports it). RtoRate is null when not reported.</summary>
+internal sealed record ShippingRateQuote(decimal Rate, decimal? RtoRate, string? CourierName, int? CourierId);
 
 /// <summary>A tracking scan in provider-neutral form. DedupKey identifies the scan (replays are ignored).</summary>
 internal sealed record ProviderTrackingEvent(ShipmentStatus? Status, string ProviderStatus, string? Location, string? Description, DateTime At, string DedupKey);
@@ -59,6 +77,9 @@ internal interface IShippingProvider
     bool IsAvailable { get; }
 
     Task<BookedShipment> BookAsync(ShipmentBooking booking, CancellationToken cancellationToken);
+
+    /// <summary>Courier rate for one parcel (Shiprocket GET courier/serviceability). Null = no courier / not available.</summary>
+    Task<ShippingRateQuote?> QuoteAsync(ShippingRateRequest request, CancellationToken cancellationToken);
 
     Task CancelAsync(ShipmentRecord shipment, CancellationToken cancellationToken);
 
@@ -199,6 +220,11 @@ internal sealed class NoShippingProvider : IShippingProvider
     public bool IsAvailable => false;
 
     public Task<BookedShipment> BookAsync(ShipmentBooking booking, CancellationToken cancellationToken) => throw new BusinessException(NotConfigured);
+
+    /// <summary>No aggregator: VIENTO does not pay a courier, so there is no cost to pass on.</summary>
+    public Task<ShippingRateQuote?> QuoteAsync(ShippingRateRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult<ShippingRateQuote?>(null);
+
     public Task CancelAsync(ShipmentRecord shipment, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task<IReadOnlyList<ProviderTrackingEvent>> TrackAsync(string awb, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ProviderTrackingEvent>>([]);
@@ -227,6 +253,20 @@ internal sealed class SimulatedShippingProvider(IOptions<ShippingOptions> option
         var label = DocumentPdf.Label(booking, awb, CourierName);
         var pickup = DateTime.UtcNow.Date.AddDays(1).AddHours(5.5); // 11:00 India time tomorrow
         return Task.FromResult(new BookedShipment("SIMO-" + booking.Reference, "SIMS-" + awb, awb, CourierName, null, null, label, pickup));
+    }
+
+    /// <summary>
+    /// Development rate card (Shipping:Simulated): base charge for the first 500 g, then per extra 500 g; COD adds the COD
+    /// charge; a return pickup costs <c>ReturnSurchargePercent</c> more. RTO = the forward freight without the COD charge.
+    /// </summary>
+    public Task<ShippingRateQuote?> QuoteAsync(ShippingRateRequest request, CancellationToken cancellationToken)
+    {
+        var o = options.Value.Simulated;
+        var slabs = Math.Max(1, (int)Math.Ceiling(Math.Max(1, request.WeightGrams) / 500m));
+        var freight = o.RateFirstHalfKg + o.RatePerExtraHalfKg * (slabs - 1);
+        if (request.IsReturn) freight = Math.Round(freight * (100m + o.ReturnSurchargePercent) / 100m, 2, MidpointRounding.AwayFromZero);
+        var rate = freight + (request.IsCod && !request.IsReturn ? o.CodCharge : 0m);
+        return Task.FromResult<ShippingRateQuote?>(new ShippingRateQuote(rate, freight, CourierName, 1));
     }
 
     public Task CancelAsync(ShipmentRecord shipment, CancellationToken cancellationToken) => Task.CompletedTask;
@@ -358,8 +398,50 @@ internal sealed class ShiprocketProvider(HttpClient http, IOptions<ShippingOptio
             logger.LogWarning("Shiprocket pickup request for shipment {ShipmentId} failed: {Message}", shipmentId, ex.Error.Message);
         }
 
-        return new BookedShipment(orderId, shipmentId, awb, courier, $"https://shiprocket.co/tracking/{Uri.EscapeDataString(awb)}", labelUrl, null, pickup);
+        int? courierId = int.TryParse(data?["courier_company_id"]?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var cid) ? cid : null;
+        return new BookedShipment(orderId, shipmentId, awb, courier, $"https://shiprocket.co/tracking/{Uri.EscapeDataString(awb)}", labelUrl, null, pickup,
+            courierId);
     }
+
+    /// <summary>
+    /// GET courier/serviceability/?pickup_postcode&amp;delivery_postcode&amp;weight (kg)&amp;cod (0/1)&amp;declared_value&amp;is_return (0/1).
+    /// Response data.available_courier_companies[] has courier_company_id, courier_name, rate (total incl. COD charges),
+    /// freight_charge, cod_charges and rto_charges. Picks the preferred courier (the booked one) when given, else
+    /// Shiprocket's recommended courier, else the cheapest. Null when no courier serves the route.
+    /// </summary>
+    public async Task<ShippingRateQuote?> QuoteAsync(ShippingRateRequest r, CancellationToken cancellationToken)
+    {
+        var query = string.Create(CultureInfo.InvariantCulture,
+            $"courier/serviceability/?pickup_postcode={Uri.EscapeDataString(r.PickupPincode)}&delivery_postcode={Uri.EscapeDataString(r.DeliveryPincode)}" +
+            $"&weight={Math.Max(0.05m, Math.Round(r.WeightGrams / 1000m, 3))}&cod={(r.IsCod && !r.IsReturn ? 1 : 0)}" +
+            $"&declared_value={Math.Round(r.DeclaredValue, 2)}&is_return={(r.IsReturn ? 1 : 0)}");
+        var json = await SendAsync(HttpMethod.Get, query, null, cancellationToken);
+        var data = json?["data"];
+        var couriers = (data?["available_courier_companies"]?.AsArray() ?? [])
+            .Where(c => c is not null && Num(c["rate"]) is > 0)
+            .Select(c => c!)
+            .ToList();
+        if (couriers.Count == 0) return null;
+
+        var recommended = Int(data?["recommended_courier_company_id"]) ?? Int(data?["shiprocket_recommended_courier_id"]);
+        var pick = (r.PreferredCourierId is { } pid ? couriers.FirstOrDefault(c => Int(c["courier_company_id"]) == pid) : null)
+                   ?? (r.PreferredCourierName is { Length: > 0 } name
+                       ? couriers.FirstOrDefault(c => string.Equals(c["courier_name"]?.ToString(), name, StringComparison.OrdinalIgnoreCase))
+                       : null)
+                   ?? (recommended is { } rid ? couriers.FirstOrDefault(c => Int(c["courier_company_id"]) == rid) : null)
+                   ?? couriers.OrderBy(c => Num(c["rate"])).First();
+
+        var rate = Math.Round(Num(pick["rate"]) ?? 0m, 2, MidpointRounding.AwayFromZero);
+        var rto = Num(pick["rto_charges"]);
+        return new ShippingRateQuote(rate, rto is > 0 ? Math.Round(rto.Value, 2, MidpointRounding.AwayFromZero) : null,
+            pick["courier_name"]?.ToString(), Int(pick["courier_company_id"]));
+    }
+
+    private static decimal? Num(JsonNode? node) =>
+        decimal.TryParse(node?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : null;
+
+    private static int? Int(JsonNode? node) =>
+        int.TryParse(node?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : null;
 
     public async Task CancelAsync(ShipmentRecord shipment, CancellationToken cancellationToken)
     {

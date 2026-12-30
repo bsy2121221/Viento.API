@@ -31,7 +31,21 @@ public sealed class PricingResult
 
     public CouponEvaluation? Coupon { get; init; }
 
+    /// <summary>
+    /// COD fee for the whole order = <see cref="CodFeePerSeller"/> x <see cref="CodSellerCount"/>: each seller's parcel is
+    /// a separate cash-on-delivery shipment with its own fee. Added to the total only for cash on delivery.
+    /// </summary>
     public decimal CodFee { get; init; }
+
+    /// <summary>COD fee of one seller parcel (finance.MarketplaceConfig.CodFeeAmount).</summary>
+    public decimal CodFeePerSeller { get; init; }
+
+    /// <summary>Number of seller parcels the COD fee is charged for.</summary>
+    public int CodSellerCount { get; init; }
+
+    /// <summary>Buyers pay no delivery charge (sellers include shipping in the item price).</summary>
+    public bool IsFreeDelivery { get; init; }
+
     public bool IsCodAvailable { get; init; }
     public string? CodUnavailableReason { get; init; }
 
@@ -97,6 +111,9 @@ public sealed class PricedSellerGroup
 
     public decimal TaxTotal { get; init; }
     public decimal Total => ItemsTotal - Discount + ShippingFee;
+
+    /// <summary>COD fee of this seller's parcel (charged only when the buyer pays cash on delivery).</summary>
+    public decimal CodFee { get; init; }
 
     /// <summary>Amount still needed for free delivery from this seller (null when already free).</summary>
     public decimal? AddForFreeShipping { get; init; }

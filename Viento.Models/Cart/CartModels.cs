@@ -143,6 +143,12 @@ public sealed class CartTotalsResponse
     /// <summary>Shipping waived by a free-delivery coupon.</summary>
     public decimal ShippingDiscount { get; init; }
 
+    /// <summary>Buyers pay no delivery charge (shown as "Free Delivery").</summary>
+    public bool IsFreeDelivery { get; init; }
+
+    /// <summary>COD fee per seller parcel, charged at checkout only for cash on delivery.</summary>
+    public decimal CodFeePerSeller { get; init; }
+
     /// <summary>GST contained in the item amounts.</summary>
     public decimal Tax { get; init; }
 

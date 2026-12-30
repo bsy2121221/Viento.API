@@ -44,6 +44,8 @@ internal sealed class OrderPlacer(
     IPersonRepository persons,
     IPublicSellerRepository sellers,
     IUnitOfWork unitOfWork,
+    Viento.Services.Fulfilment.IShippingCostService shippingCosts,
+    Microsoft.Extensions.Options.IOptions<Viento.Services.Fulfilment.ShippingCostOptions> shippingCostOptions,
     ILogger<OrderPlacer> logger) : IOrderPlacer
 {
     public async Task<OrderPlaceResult> PlaceAsync(CheckoutSessionRecord session, PaymentMethod method, PaymentIntentRecord? intent,
@@ -104,12 +106,34 @@ internal sealed class OrderPlacer(
             if (order.IsNew)
                 logger.LogInformation("Order {OrderNumber} placed ({Method}, {Total}) for session {SessionId}.", order.OrderNumber, method,
                     pricing.GrandTotal + codFee, session.SessionId);
+
+            if (order.IsNew) await EstimateShippingAsync(order);
             return order;
         }
         catch
         {
             await unitOfWork.RollbackAsync(cancellationToken);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// After the commit: quotes the courier rate of each seller order on its own (that seller's pickup PIN code, the
+    /// buyer's PIN code, that parcel's weight, COD or not). Time-boxed and never fails the order: the fulfilment job
+    /// retries any parcel that is still missing an estimate.
+    /// </summary>
+    private async Task EstimateShippingAsync(OrderPlaceResult order)
+    {
+        var o = shippingCostOptions.Value;
+        if (!o.EstimateOnOrderPlaced) return;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Clamp(o.EstimateTimeoutSeconds, 1, 30)));
+            await shippingCosts.EstimatePendingAsync(order.OrderId, timeout.Token);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Shipping estimates for order {OrderNumber} will be retried by the background job.", order.OrderNumber);
         }
     }
 }

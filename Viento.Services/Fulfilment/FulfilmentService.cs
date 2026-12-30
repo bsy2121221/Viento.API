@@ -101,6 +101,7 @@ internal sealed class FulfilmentService(
     IRefundRepository refundRepository,
     IShippingProvider provider,
     ShipmentBooker booker,
+    IShippingCostService shippingCosts,
     IFileStorage storage,
     IOutboxRepository outbox,
     IUnitOfWork unitOfWork,
@@ -197,6 +198,8 @@ internal sealed class FulfilmentService(
             }
 
             await documents.RenderSafelyAsync(GstDocumentService.InvoiceType, invoice.Id, cancellationToken);
+            // This seller's parcel was booked with a courier: record what VIENTO pays for it (charged to this seller).
+            if (booked is not null) await shippingCosts.RecordBookedAsync(so, booking, booked, cancellationToken);
             logger.LogInformation("Shipment for {SubOrder} created ({Mode}, {Courier}, AWB {Awb}).", so.SubOrderNumber, request.Mode, values.CourierName,
                 values.Awb);
 
@@ -601,6 +604,7 @@ internal sealed class FulfilmentService(
 
             case ShipmentStatus.RtoDelivered:
                 if (so.Status != OrderStatus.Rto) await RtoAsync(data, byUserId, cancellationToken);
+                else await shippingCosts.RecordRtoAsync(so, cancellationToken); // no-op when already recorded
                 await RtoReceivedAsync(data, byUserId, cancellationToken);
                 break;
         }
@@ -630,6 +634,8 @@ internal sealed class FulfilmentService(
             },
             cancellationToken: cancellationToken);
 
+        // RTO is per seller order: only this parcel's forward + RTO courier charges go to this seller (0% commission).
+        await shippingCosts.RecordRtoAsync(so, cancellationToken);
         if (moved && refundId is { } id) await refundCreator.ProcessSafelyAsync(id, cancellationToken);
     }
 

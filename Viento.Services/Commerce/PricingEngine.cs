@@ -1,5 +1,6 @@
 using System.Globalization;
 using Viento.Models.Catalog;
+using Viento.Models.Finance;
 using Viento.Models.Ordering;
 using Viento.Models.People;
 using Viento.Models.Promotions;
@@ -23,8 +24,10 @@ internal sealed record PricingDestination(string Pincode, PincodeInfo? Info);
 ///   products and sellers). MinOrderValue is checked against the eligible lines. The discount is shared out over the
 ///   eligible lines in proportion to their value; rounding differences go to the largest line, so the lines add up to
 ///   the discount exactly.
-/// - Delivery is charged per seller parcel, free when that seller's items after discount reach the threshold. A
+/// - Delivery: free for buyers when the marketplace setting FreeDeliveryForCustomers is on (sellers price shipping in).
+///   Otherwise charged per seller parcel, free when that seller's items after discount reach the threshold. A
 ///   free-delivery coupon waives it for the parcels that contain eligible lines.
+/// - COD fee: MarketplaceConfig.CodFeeAmount per seller parcel (x number of sellers).
 /// - COD needs: COD enabled, every item allows COD, a known PIN code with COD, and total + COD fee within the limit.
 /// </summary>
 internal static class PricingEngine
@@ -35,6 +38,7 @@ internal static class PricingEngine
         string? couponCode,
         PricingDestination? destination,
         CheckoutOptions options,
+        MarketplaceSettings market,
         DateTime nowUtc)
     {
         var lines = input.Select(i => new PricedLine
@@ -79,7 +83,8 @@ internal static class PricingEngine
             var items = g.Sum(l => l.GrossTotal);
             var discount = g.Sum(l => l.Discount);
             var net = items - discount;
-            var fee = net >= options.FreeShippingThreshold ? 0m : Round(options.ShippingFeePerSeller);
+            // Free delivery (marketplace setting): sellers include shipping in the item price, so the buyer pays 0.
+            var fee = market.FreeDeliveryForCustomers || net >= options.FreeShippingThreshold ? 0m : Round(options.ShippingFeePerSeller);
             var waived = freeShipping && g.Any(l => l.IsCouponEligible) ? fee : 0m;
             sellers.Add(new PricedSellerGroup
             {
@@ -94,6 +99,7 @@ internal static class PricingEngine
                 ShippingFee = fee - waived,
                 ShippingWaived = waived,
                 TaxTotal = g.Sum(l => l.TaxAmount),
+                CodFee = Round(market.CodFeeAmount),
                 AddForFreeShipping = fee > 0 && waived == 0 ? options.FreeShippingThreshold - net : null,
             });
         }
@@ -118,7 +124,9 @@ internal static class PricingEngine
             };
 
         // ---- Cash on delivery
-        var codFee = Round(options.CodFee);
+        // One COD fee per seller parcel: 2 sellers = 2 cash-on-delivery shipments = 2 fees.
+        var codFeePerSeller = Round(market.CodFeeAmount);
+        var codFee = codFeePerSeller * sellers.Count;
         var codReason = CodUnavailableReason(lines, destination, options, grandTotal + codFee);
 
         return new PricingResult
@@ -134,6 +142,9 @@ internal static class PricingEngine
             GrandTotal = grandTotal,
             Coupon = evaluation,
             CodFee = codFee,
+            CodFeePerSeller = codFeePerSeller,
+            CodSellerCount = sellers.Count,
+            IsFreeDelivery = market.FreeDeliveryForCustomers,
             IsCodAvailable = codReason is null,
             CodUnavailableReason = codReason,
         };
