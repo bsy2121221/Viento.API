@@ -60,6 +60,7 @@ internal sealed partial class ReturnService(
     ISellerRepository sellers,
     IShippingProvider provider,
     ShipmentBooker booker,
+    ISellerPickupService pickupLocations,
     IShippingCostService shippingCosts,
     IMarketplaceSettingsService marketplace,
     IRefundCreator refundCreator,
@@ -379,6 +380,9 @@ internal sealed partial class ReturnService(
                 return Error.Conflict("Shipping.NoPickupAddress", "Add a pickup address to the seller profile before shipping.");
 
             var booking = Booking(data, ShipmentDirection.Replacement, ShipmentBooker.FromSeller(profile, profile.Pickup), ToBuyer(r), so.SellerOrder);
+            // The replacement leaves from the seller's own pickup location (a forward order at Shiprocket).
+            if (request.Mode == ShipmentMode.Aggregator)
+                booking = booking with { PickupLocation = await pickupLocations.ResolveForBookingAsync(profile, cancellationToken) };
             var prepared = await booker.PrepareShipmentAsync(booking, request.Mode, request.CourierId, request.CourierName,
                 request.Awb, request.TrackingUrl, cancellationToken);
             if (prepared.IsFailure) return prepared.Error;

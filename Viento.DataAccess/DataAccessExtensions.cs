@@ -64,6 +64,7 @@ public static class DataAccessExtensions
         // Sellers
         services.AddScoped<ISellerRepository, SellerRepository>();
         services.AddScoped<IPublicSellerRepository, PublicSellerRepository>();
+        services.AddScoped<ISellerPickupRepository, SellerPickupRepository>();
 
         // Catalog and inventory
         services.AddScoped<ICatalogMasterRepository, CatalogMasterRepository>();

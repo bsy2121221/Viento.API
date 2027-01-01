@@ -101,6 +101,7 @@ internal sealed class FulfilmentService(
     IRefundRepository refundRepository,
     IShippingProvider provider,
     ShipmentBooker booker,
+    ISellerPickupService pickupLocations,
     IShippingCostService shippingCosts,
     IFileStorage storage,
     IOutboxRepository outbox,
@@ -162,7 +163,9 @@ internal sealed class FulfilmentService(
                 isCod,
                 isCod ? active.Sum(i => i.LineTotal) + so.ShippingFee + so.CodFeeShare : 0,
                 active.Sum(i => i.LineTotal),
-                weight, length, breadth, height);
+                weight, length, breadth, height,
+                // The courier collects from the seller's own pickup location (official store: the platform location).
+                request.Mode == ShipmentMode.Aggregator ? await pickupLocations.ResolveForBookingAsync(profile, cancellationToken) : null);
 
             var write = await booker.PrepareShipmentAsync(booking, request.Mode, request.CourierId, request.CourierName, request.Awb, request.TrackingUrl,
                 cancellationToken);

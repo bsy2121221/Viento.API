@@ -10,6 +10,7 @@ namespace Viento.Services.Fulfilment;
 /// 1. cancels and refunds seller orders not accepted within the SLA (<see cref="FulfilmentOptions.AcceptSlaHours"/>),
 /// 2. sends new gateway refunds, retries failed ones and checks pending ones,
 /// 3. checks tracking with the provider for parcels without a recent webhook (missed webhook fallback).
+/// 4. quotes missing shipping estimates and registers seller pickup locations that are pending or due for a retry.
 /// </summary>
 internal sealed class FulfilmentMaintenanceWorker(
     IServiceScopeFactory scopeFactory,
@@ -59,9 +60,13 @@ internal sealed class FulfilmentMaintenanceWorker(
         // Seller parcels whose courier rate could not be quoted when the order was placed.
         await using (var scope = scopeFactory.CreateAsyncScope())
             estimated = await scope.ServiceProvider.GetRequiredService<IShippingCostService>().EstimatePendingAsync(null, cancellationToken);
+        // Seller pickup locations not registered yet / due for a retry (never throws).
+        int pickups;
+        await using (var scope = scopeFactory.CreateAsyncScope())
+            pickups = await scope.ServiceProvider.GetRequiredService<ISellerPickupService>().SyncDueAsync(cancellationToken);
 
-        if (cancelled + refunded + tracked + estimated > 0)
-            logger.LogInformation("Fulfilment maintenance: {Cancelled} orders auto-cancelled, {Refunded} refunds completed, {Tracked} tracking updates, {Estimated} shipping estimates.",
-                cancelled, refunded, tracked, estimated);
+        if (cancelled + refunded + tracked + estimated + pickups > 0)
+            logger.LogInformation("Fulfilment maintenance: {Cancelled} orders auto-cancelled, {Refunded} refunds completed, {Tracked} tracking updates, {Estimated} shipping estimates, {Pickups} seller pickup locations registered.",
+                cancelled, refunded, tracked, estimated, pickups);
     }
 }

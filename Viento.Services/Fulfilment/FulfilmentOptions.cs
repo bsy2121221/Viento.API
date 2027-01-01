@@ -56,19 +56,56 @@ public sealed class ShiprocketOptions
     public string BaseUrl { get; set; } = "https://apiv2.shiprocket.in/v1/external/";
 
     /// <summary>
-    /// Pickup location nickname registered in Shiprocket. Release 1 books every parcel from this location; a per-seller
-    /// pickup location (registered through the API on seller approval) can come later.
+    /// The platform (VIENTO warehouse) pickup location nickname. It must exist in the Shiprocket panel
+    /// (Settings > Pickup Addresses). The official store always books from it; marketplace sellers book from their own
+    /// location ("{SellerPickupNicknamePrefix}-{SellerCode}") and fall back to this one only while theirs is not usable.
     /// </summary>
     public string PickupLocation { get; set; } = "Primary";
 
     /// <summary>Token entered in the Shiprocket webhook settings; sent back in the x-api-key header.</summary>
     public string WebhookToken { get; set; } = string.Empty;
+
+    /// <summary>Register each approved marketplace seller's pickup address as their own Shiprocket pickup location.</summary>
+    public bool AutoRegisterSellerPickup { get; set; } = true;
+
+    /// <summary>Nickname prefix: "VTO" gives "VTO-{SellerCode}" ("VTO-{SellerCode}-2" after a pickup address change).</summary>
+    public string SellerPickupNicknamePrefix { get; set; } = "VTO";
+
+    /// <summary>Email sent with a seller pickup location when the seller has no support email (Shiprocket requires one).</summary>
+    public string SellerPickupFallbackEmail { get; set; } = "orders@vientobazar.com";
+
+    /// <summary>Register the pickup location right when the admin approves (or reinstates) the seller.</summary>
+    public bool SyncPickupOnApprove { get; set; } = true;
+
+    /// <summary>
+    /// Register a new pickup location when the seller's pickup address differs from the registered one (checked at
+    /// booking time, by the background job and by the admin sync action). Shiprocket cannot edit an address via the API.
+    /// </summary>
+    public bool SyncPickupOnAddressChange { get; set; } = true;
+
+    /// <summary>
+    /// True = approval is refused when Shiprocket rejects the pickup address (registered before the status changes).
+    /// False (default) = the seller is approved anyway and the registration is retried in the background.
+    /// </summary>
+    public bool FailApprovalIfPickupSyncFails { get; set; }
+
+    /// <summary>Failed registrations are retried this many times (then Failed: an admin can retry).</summary>
+    public int PickupSyncMaxAttempts { get; set; } = 5;
+
+    /// <summary>Wait before the first retry; doubles after each failure (capped at 12 hours).</summary>
+    public int PickupSyncRetryMinutes { get; set; } = 15;
 }
 
 public sealed class SimulatedShippingOptions
 {
     /// <summary>Token the simulated tracking webhooks carry (x-api-key), like Shiprocket.</summary>
     public string WebhookToken { get; set; } = "dev-only-simulated-shipping-token";
+
+    /// <summary>
+    /// Assign each approved seller a local pickup nickname (status Simulated), the same way Shiprocket registration
+    /// would, so approval, booking and the UI run the per-seller path without any API call.
+    /// </summary>
+    public bool AutoRegisterSellerPickup { get; set; } = true;
 
     /// <summary>Simulated rate card (development only): charge for the first 500 g.</summary>
     public decimal RateFirstHalfKg { get; set; } = 45m;

@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Viento.Models.Common;
 using Viento.Models.Fulfilment;
+using Viento.Models.Sellers;
 
 namespace Viento.Services.Fulfilment;
 
@@ -27,7 +28,27 @@ internal sealed record ShipmentBooking(
     int WeightGrams,
     decimal LengthCm,
     decimal BreadthCm,
-    decimal HeightCm);
+    decimal HeightCm,
+    string? PickupLocation = null);
+
+/// <summary>
+/// A seller pickup location to register with the aggregator (Shiprocket POST settings/company/addpickup).
+/// Line1 must hold the house / shop number and street (Shiprocket requires it in "address").
+/// </summary>
+internal sealed record PickupLocationRequest(
+    string Nickname,
+    string ContactName,
+    string Phone,
+    string Email,
+    string Line1,
+    string? Line2,
+    string City,
+    string State,
+    string Pincode);
+
+/// <summary>Outcome of a registration. NicknameTaken = the nickname exists at the provider with a different address.</summary>
+internal sealed record PickupRegistration(SellerPickupStatus Status, long? ProviderPickupId, string? Error,
+    bool NicknameTaken = false);
 
 internal sealed record BookingLine(string Name, string Sku, int Qty, decimal UnitPrice, string? Hsn, decimal GstRate);
 
@@ -86,6 +107,12 @@ internal interface IShippingProvider
     Task<IReadOnlyList<ProviderTrackingEvent>> TrackAsync(string awb, CancellationToken cancellationToken);
 
     bool VerifyWebhook(string? token);
+
+    /// <summary>
+    /// Registers a seller's pickup location. Never throws for provider errors: the result carries the status
+    /// (Synced, Simulated, Skipped, Pending = not configured, PendingRetry = failed) and the error text.
+    /// </summary>
+    Task<PickupRegistration> RegisterPickupAsync(PickupLocationRequest request, CancellationToken cancellationToken);
 }
 
 /// <summary>Shiprocket tracking format (webhook body and the track API), shared by the simulated provider.</summary>
@@ -229,6 +256,10 @@ internal sealed class NoShippingProvider : IShippingProvider
     public Task<IReadOnlyList<ProviderTrackingEvent>> TrackAsync(string awb, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ProviderTrackingEvent>>([]);
     public bool VerifyWebhook(string? token) => false;
+
+    /// <summary>Sellers self-ship: nothing to register.</summary>
+    public Task<PickupRegistration> RegisterPickupAsync(PickupLocationRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(new PickupRegistration(SellerPickupStatus.Skipped, null, null));
 }
 
 /// <summary>
@@ -275,6 +306,12 @@ internal sealed class SimulatedShippingProvider(IOptions<ShippingOptions> option
         Task.FromResult<IReadOnlyList<ProviderTrackingEvent>>(Scans.TryGetValue(awb, out var list) ? list.ToList() : []);
 
     public bool VerifyWebhook(string? token) => TokenMatches(WebhookToken, token);
+
+    /// <summary>No API call: the nickname is only assigned locally (Shipping:Simulated:AutoRegisterSellerPickup).</summary>
+    public Task<PickupRegistration> RegisterPickupAsync(PickupLocationRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(new PickupRegistration(options.Value.Simulated.AutoRegisterSellerPickup
+            ? SellerPickupStatus.Simulated
+            : SellerPickupStatus.Skipped, null, null));
 
     public static bool TokenMatches(string expected, string? given)
     {
@@ -343,7 +380,8 @@ internal sealed class ShiprocketProvider(HttpClient http, IOptions<ShippingOptio
             {
                 ["order_id"] = b.Reference,
                 ["order_date"] = Ist(b.OrderDate),
-                ["pickup_location"] = _options.PickupLocation,
+                // The seller's own location (resolved by SellerPickupService); the platform one when not given.
+                ["pickup_location"] = string.IsNullOrWhiteSpace(b.PickupLocation) ? _options.PickupLocation : b.PickupLocation,
                 ["billing_customer_name"] = b.To.Name,
                 ["billing_last_name"] = "",
                 ["billing_address"] = b.To.Address,
@@ -468,6 +506,110 @@ internal sealed class ShiprocketProvider(HttpClient http, IOptions<ShippingOptio
     }
 
     public bool VerifyWebhook(string? token) => SimulatedShippingProvider.TokenMatches(_options.WebhookToken, token);
+
+    /// <summary>
+    /// POST settings/company/addpickup { pickup_location (nickname, max 36), name, email, phone, address, address_2, city,
+    /// state, country, pin_code }. Success returns pickup_id (or address.id). Shiprocket has no API to edit a pickup
+    /// address, so a changed address is registered under a new nickname by the caller. When the nickname already exists
+    /// (e.g. an earlier call timed out after Shiprocket saved it), GET settings/company/pickup finds it: same PIN code =
+    /// adopted, else NicknameTaken. Shiprocket may ask to verify a new pickup address (phone OTP) in its panel before
+    /// couriers are assigned from it.
+    /// </summary>
+    public async Task<PickupRegistration> RegisterPickupAsync(PickupLocationRequest r, CancellationToken cancellationToken)
+    {
+        if (!IsAvailable) return new PickupRegistration(SellerPickupStatus.Pending, null, "Shiprocket credentials are not configured.");
+
+        var body = new JsonObject
+        {
+            ["pickup_location"] = r.Nickname,
+            ["name"] = r.ContactName,
+            ["email"] = r.Email,
+            ["phone"] = Phone(r.Phone),
+            ["address"] = r.Line1,
+            ["address_2"] = r.Line2 ?? "",
+            ["city"] = r.City,
+            ["state"] = r.State,
+            ["country"] = "India",
+            ["pin_code"] = r.Pincode,
+        };
+        try
+        {
+            var (ok, status, json, text) = await SendRawAsync(HttpMethod.Post, "settings/company/addpickup", body, cancellationToken);
+            if (ok && json?["success"]?.GetValueKind() is not JsonValueKind.False)
+                return new PickupRegistration(SellerPickupStatus.Synced, Long(json?["pickup_id"]) ?? Long(json?["address"]?["id"]), null);
+
+            var error = ErrorText(json, text, status);
+            logger.LogWarning("Shiprocket addpickup {Nickname} failed with {Status}: {Error}", r.Nickname, status, error);
+            if (error.Contains("already", StringComparison.OrdinalIgnoreCase) || error.Contains("in use", StringComparison.OrdinalIgnoreCase)
+                || error.Contains("exist", StringComparison.OrdinalIgnoreCase))
+            {
+                var existing = await FindPickupAsync(r.Nickname, cancellationToken);
+                if (existing is { } e)
+                    return string.Equals(e.Pincode, r.Pincode, StringComparison.Ordinal)
+                        ? new PickupRegistration(SellerPickupStatus.Synced, e.Id, null)
+                        : new PickupRegistration(SellerPickupStatus.PendingRetry, null,
+                            $"The pickup name {r.Nickname} is already registered in Shiprocket with another address.", NicknameTaken: true);
+            }
+            return new PickupRegistration(SellerPickupStatus.PendingRetry, null, error);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or BusinessException
+                                       || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            logger.LogWarning(ex, "Shiprocket addpickup {Nickname} failed.", r.Nickname);
+            return new PickupRegistration(SellerPickupStatus.PendingRetry, null,
+                ex is BusinessException be ? be.Error.Message : "Could not reach Shiprocket: " + ex.Message);
+        }
+    }
+
+    /// <summary>GET settings/company/pickup: data.shipping_address[] { id, pickup_location, pin_code }.</summary>
+    private async Task<(long? Id, string? Pincode)?> FindPickupAsync(string nickname, CancellationToken cancellationToken)
+    {
+        var (ok, _, json, _) = await SendRawAsync(HttpMethod.Get, "settings/company/pickup", null, cancellationToken);
+        if (!ok) return null;
+        foreach (var a in json?["data"]?["shipping_address"]?.AsArray() ?? [])
+            if (a is not null && string.Equals(a["pickup_location"]?.ToString(), nickname, StringComparison.OrdinalIgnoreCase))
+                return (Long(a["id"]), a["pin_code"]?.ToString()?.Trim());
+        return null;
+    }
+
+    /// <summary>Like SendAsync but returns non-success responses instead of throwing (pickup registration reads the errors).</summary>
+    private async Task<(bool Ok, int Status, JsonNode? Json, string Text)> SendRawAsync(HttpMethod method, string path, JsonNode? body,
+        CancellationToken cancellationToken)
+    {
+        var token = await GetTokenAsync(cancellationToken);
+        using var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (body is not null) request.Content = JsonContent.Create(body);
+
+        using var response = await http.SendAsync(request, cancellationToken);
+        var text = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized) _token = null;
+        JsonNode? json = null;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(text)) json = JsonNode.Parse(text);
+        }
+        catch (JsonException)
+        {
+        }
+        return (response.IsSuccessStatusCode, (int)response.StatusCode, json, text);
+    }
+
+    /// <summary>Shiprocket errors: { message, errors: { field: [ "text" ] } }.</summary>
+    private static string ErrorText(JsonNode? json, string text, int status)
+    {
+        var parts = new List<string>();
+        if (json?["message"]?.ToString() is { Length: > 0 } m) parts.Add(m);
+        if (json?["errors"] is JsonObject errors)
+            foreach (var (_, value) in errors)
+                if (value is JsonArray list) parts.AddRange(list.Select(v => v?.ToString()).OfType<string>());
+                else if (value?.ToString() is { Length: > 0 } v) parts.Add(v);
+        var message = parts.Count > 0 ? string.Join(" ", parts.Distinct()) : (text.Length > 200 ? text[..200] : text);
+        return $"Shiprocket ({status}): {message}";
+    }
+
+    private static long? Long(JsonNode? node) =>
+        long.TryParse(node?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : null;
 
     private async Task<JsonNode?> SendAsync(HttpMethod method, string path, JsonNode? body, CancellationToken cancellationToken)
     {

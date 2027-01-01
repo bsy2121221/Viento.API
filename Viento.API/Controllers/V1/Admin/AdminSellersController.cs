@@ -5,6 +5,7 @@ using Viento.Auth.Authorization;
 using Viento.Auth.CurrentUser;
 using Viento.Models.Common;
 using Viento.Models.Sellers;
+using Viento.Services.Fulfilment;
 using Viento.Services.Sellers;
 
 namespace Viento.API.Controllers.V1.Admin;
@@ -89,6 +90,24 @@ public sealed class AdminSellersController(ISellerReviewService reviews, ICurren
     [ProducesResponseType<SellerApplicationResponse>(StatusCodes.Status200OK)]
     public Task<IActionResult> Reinstate(long id, [FromBody] SellerReviewRequest? request, CancellationToken cancellationToken) =>
         Apply(id, SellerReviewAction.Reinstate, request, cancellationToken);
+
+    /// <summary>
+    /// The seller's own courier pickup location (Shiprocket nickname "VTO-{SellerCode}"), its sync status and last error,
+    /// and the nickname bookings use right now (the platform location until the seller's is registered).
+    /// </summary>
+    [HttpGet("{id:long}/pickup-location")]
+    [ProducesResponseType<SellerPickupLocationResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetPickupLocation(long id, [FromServices] ISellerPickupService pickups, CancellationToken cancellationToken) =>
+        FromResult(await pickups.GetAsync(id, cancellationToken));
+
+    /// <summary>
+    /// Registers (or re-registers) the seller's pickup location with the shipping provider now, resetting the retry
+    /// count. A provider failure is returned in <c>status</c> / <c>lastError</c> (pendingRetry), not as an error.
+    /// </summary>
+    [HttpPost("{id:long}/pickup-location/sync")]
+    [ProducesResponseType<SellerPickupLocationResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> SyncPickupLocation(long id, [FromServices] ISellerPickupService pickups, CancellationToken cancellationToken) =>
+        FromResult(await pickups.SyncAsync(id, AdminId, force: true, cancellationToken));
 
     private long AdminId => currentUser.RequiredUserId;
 

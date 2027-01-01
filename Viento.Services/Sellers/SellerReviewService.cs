@@ -8,6 +8,7 @@ using Viento.DataAccess.IRepositories;
 using Viento.DataAccess.IRepositories.Sellers;
 using Viento.Models.Common;
 using Viento.Models.Sellers;
+using Viento.Services.Fulfilment;
 using Viento.Services.Infrastructure.Storage;
 using Viento.Services.People;
 
@@ -31,6 +32,7 @@ internal sealed class SellerReviewService(
     IOutboxRepository outbox,
     IUnitOfWork unitOfWork,
     IFileStorage storage,
+    ISellerPickupService pickups,
     IOptions<SellerOptions> options,
     ILogger<SellerReviewService> logger) : ISellerReviewService
 {
@@ -109,6 +111,13 @@ internal sealed class SellerReviewService(
 
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
 
+        // Only with Shipping:Shiprocket:FailApprovalIfPickupSyncFails = true: Shiprocket must accept the pickup address first.
+        if (target == SellerStatus.Approved && current.Status is SellerStatus.Submitted or SellerStatus.UnderReview or SellerStatus.Suspended)
+        {
+            var registered = await pickups.RegisterBeforeApprovalAsync(sellerId, adminUserId, cancellationToken);
+            if (registered.IsFailure) return registered.Error;
+        }
+
         await unitOfWork.BeginAsync(cancellationToken);
         try
         {
@@ -126,6 +135,9 @@ internal sealed class SellerReviewService(
             await unitOfWork.RollbackAsync(cancellationToken);
             throw;
         }
+
+        // The seller's own courier pickup location (Meesho-like). Never fails the approval: errors are retried in the background.
+        if (target == SellerStatus.Approved) await pickups.OnApprovedAsync(sellerId, adminUserId, cancellationToken);
 
         return await GetAsync(sellerId, cancellationToken);
     }

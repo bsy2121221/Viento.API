@@ -6,6 +6,7 @@ using Viento.Auth.CurrentUser;
 using Viento.Models.Common;
 using Viento.Models.Fulfilment;
 using Viento.Models.Ordering;
+using Viento.Models.Sellers;
 using Viento.Services.Fulfilment;
 
 namespace Viento.API.Controllers.V1.Sellers;
@@ -29,6 +30,12 @@ public sealed class SellerFulfilmentController(
     [HttpGet("shipping/setup")]
     [ProducesResponseType<ShippingSetupResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Setup(CancellationToken cancellationToken) => Ok(await fulfilment.GetSetupAsync(cancellationToken));
+
+    /// <summary>Your courier pickup location (where couriers collect your parcels) and its registration status.</summary>
+    [HttpGet("shipping/pickup-location")]
+    [ProducesResponseType<SellerPickupLocationResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> PickupLocation([FromServices] ISellerPickupService pickups, CancellationToken cancellationToken) =>
+        FromResult(await pickups.GetForOwnerAsync(UserId, cancellationToken));
 
     [HttpPost("orders/{subOrderNumber}/accept")]
     [ProducesResponseType<OrderResponse>(StatusCodes.Status200OK)]

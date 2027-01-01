@@ -194,6 +194,7 @@ public static class ServicesExtensions
         services.AddScoped<IRefundService>(sp => sp.GetRequiredService<RefundService>());
         services.AddScoped<IRefundCreator>(sp => sp.GetRequiredService<RefundService>());
         services.AddScoped<ShipmentBooker>();
+        services.AddScoped<ISellerPickupService, SellerPickupService>();
         services.Configure<ShippingCostOptions>(configuration.GetSection(ShippingCostOptions.SectionName));
         services.AddScoped<IShippingCostService, ShippingCostService>();
         services.AddScoped<IFulfilmentService, FulfilmentService>();
